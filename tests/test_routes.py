@@ -7,13 +7,13 @@ from docs_tool.app import create_app
 def test_health_is_public():
     client = TestClient(create_app())
     payload = client.get("/health").json()
-    assert payload == {"ok": True, "api_version": 1}
+    assert payload == {"ok": True, "api_version": 2}
 
 
 def test_settings_reports_unconfigured_google():
     client = TestClient(create_app())
     payload = client.get("/api/settings").json()
-    assert payload["api_version"] == 1
+    assert payload["api_version"] == 2
     assert payload["google"]["connected"] is False
     assert payload["google"]["client_configured"] is False
     assert payload["ui"]["doc_view"] in ("drive", "rendered")

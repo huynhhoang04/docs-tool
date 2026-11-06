@@ -8,12 +8,11 @@ JSON-RPC; log to stderr only.
 from __future__ import annotations
 
 import json
-import os
 from typing import Any, Dict, List, Optional, Union
 
 from mcp.server.fastmcp import FastMCP
 
-from . import ops, workspace
+from . import ops
 
 service = ops.ops
 
@@ -34,15 +33,6 @@ def _json(payload: Dict[str, Any]) -> str:
 
 def _fail(exc: Exception) -> str:
     return _json({"ok": False, "error": str(exc)})
-
-
-def _workspace_doc_id(explicit: str = "") -> str:
-    doc_id = explicit.strip() or os.environ.get("DOCS_TOOL_DOC_ID", "").strip()
-    if not doc_id:
-        raise RuntimeError(
-            "No document id for the workspace. Pass document_id or run this tool from the docs-tool chat."
-        )
-    return doc_id
 
 
 @mcp.tool()
@@ -300,36 +290,6 @@ def gdocs_apply_style(
 
 
 @mcp.tool()
-def gdocs_apply_rules(
-    document_id: str,
-    rules: Optional[Dict[str, Any]] = None,
-    scope: Union[str, Dict[str, Any]] = "document",
-    dry_run: bool = False,
-    verify: bool = True,
-    expected_revision_id: Optional[str] = None,
-) -> str:
-    """Apply docs-rules.json (blank rules or a template) to the document.
-
-    When rules are omitted, the workspace rules file is used. In template mode
-    the template's named styles and document style are copied. Dry-run first
-    for a whole-document restyle, then apply after the user confirms.
-    """
-    try:
-        return _json(
-            service.apply_rules(
-                document_id,
-                rules=rules,
-                scope=scope,
-                dry_run=dry_run,
-                verify=verify,
-                expected_revision_id=expected_revision_id,
-            )
-        )
-    except Exception as exc:
-        return _fail(exc)
-
-
-@mcp.tool()
 def gdocs_set_paragraph_style(
     document_id: str,
     anchor: Union[str, Dict[str, Any]],
@@ -381,34 +341,6 @@ def gdocs_clear_formatting(
                 expected_revision_id=expected_revision_id,
             )
         )
-    except Exception as exc:
-        return _fail(exc)
-
-
-@mcp.tool()
-def gdocs_rules_get(document_id: str = "") -> str:
-    """Read docs-rules.json from the document workspace."""
-    try:
-        doc_id = _workspace_doc_id(document_id)
-        return _json(
-            {
-                "document_id": doc_id,
-                "workspace": workspace.workspace_path(doc_id),
-                "rules": workspace.load_rules(doc_id),
-            }
-        )
-    except Exception as exc:
-        return _fail(exc)
-
-
-@mcp.tool()
-def gdocs_rules_save(rules: Dict[str, Any], document_id: str = "") -> str:
-    """Save docs-rules.json for the document workspace and mark it configured."""
-    try:
-        doc_id = _workspace_doc_id(document_id)
-        workspace.ensure_workspace(doc_id)
-        saved = workspace.save_rules(doc_id, rules)
-        return _json({"ok": True, "document_id": doc_id, "rules": saved})
     except Exception as exc:
         return _fail(exc)
 

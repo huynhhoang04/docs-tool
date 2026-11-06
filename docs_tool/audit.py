@@ -393,21 +393,10 @@ def style_for(
     doc: Dict[str, Any],
     named_style: str,
     rules: Optional[Dict[str, Any]] = None,
-    template: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Target style for a paragraph, as plain values (font/size/bold/...)."""
-    if template:
-        source = (template.get("named_styles") or {}).get(named_style, {})
-        raw = source.get("text_style", {}) if isinstance(source, dict) else {}
-        base = _base_style(raw)
-    else:
-        base = _base_style(named_styles(doc).get(named_style, {}).get("text_style", {}))
-        spec = _rule_spec(named_style, rules)
-        base = _overlay_style(base, spec)
-    if template:
-        spec = _rule_spec(named_style, rules)
-        base = _overlay_style(base, spec)
-    return base
+    base = _base_style(named_styles(doc).get(named_style, {}).get("text_style", {}))
+    return _overlay_style(base, _rule_spec(named_style, rules))
 
 
 def docs_text_style(style: Dict[str, Any]) -> Dict[str, Any]:
@@ -433,19 +422,9 @@ def docs_text_style(style: Dict[str, Any]) -> Dict[str, Any]:
 def paragraph_style_for(
     named_style: str,
     rules: Optional[Dict[str, Any]] = None,
-    template: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Dict[str, Any], str]:
     value: Dict[str, Any] = {"namedStyleType": named_style}
     fields = ["namedStyleType"]
-
-    if template:
-        source = (template.get("named_styles") or {}).get(named_style, {})
-        raw = source.get("paragraph_style", {}) if isinstance(source, dict) else {}
-        for key in ("alignment", "lineSpacing", "spaceAbove", "spaceBelow", "indentFirstLine", "indentStart", "indentEnd"):
-            if raw.get(key) is not None:
-                value[key] = raw[key]
-                fields.append(key)
-        return value, ",".join(fields)
 
     spec = _rule_spec(named_style, rules)
     body = rules.get("body") if isinstance(rules, dict) and isinstance(rules.get("body"), dict) else {}
@@ -482,29 +461,6 @@ def paragraph_style_for(
             except (TypeError, ValueError):
                 pass
     return value, ",".join(fields)
-
-
-def template_spec(template_doc: Dict[str, Any]) -> Dict[str, Any]:
-    return {
-        "mode": "template",
-        "named_styles": named_styles(template_doc),
-        "document_style": document_style(template_doc),
-        "title": doc_model.title_of(template_doc),
-    }
-
-
-def document_style_request(template: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    style = template.get("document_style") if isinstance(template, dict) else None
-    if not isinstance(style, dict):
-        return None
-    keep = {
-        key: style[key]
-        for key in ("marginTop", "marginBottom", "marginLeft", "marginRight", "marginHeader", "marginFooter", "pageSize")
-        if style.get(key) is not None
-    }
-    if not keep:
-        return None
-    return {"updateDocumentStyle": {"documentStyle": keep, "fields": ",".join(keep)}}
 
 
 def _matches(style: Dict[str, Any], target: Dict[str, Any]) -> List[str]:

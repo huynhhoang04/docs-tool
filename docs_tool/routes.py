@@ -1,4 +1,4 @@
-"""HTTP API for the Google Docs bridge."""
+"""HTTP API for the Google Docs bridge and the VS Code launcher."""
 from __future__ import annotations
 
 import html
@@ -8,9 +8,9 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from . import google_auth, keyrouter, ops, state, terminal, workspace
+from . import dirs, google_auth, keyrouter, ops, state
 
-API_VERSION = 1
+API_VERSION = 2
 router = APIRouter()
 service = ops.ops
 
@@ -68,14 +68,6 @@ class StyleIn(BaseModel):
     expected_revision_id: Optional[str] = None
 
 
-class ApplyRulesIn(BaseModel):
-    rules: Optional[Dict[str, Any]] = None
-    scope: Any = "document"
-    dry_run: bool = False
-    verify: bool = True
-    expected_revision_id: Optional[str] = None
-
-
 class ParagraphStyleIn(BaseModel):
     anchor: Any
     named_style: str
@@ -91,23 +83,6 @@ class ClearFormattingIn(BaseModel):
     dry_run: bool = False
     verify: bool = True
     expected_revision_id: Optional[str] = None
-
-
-class WorkspaceInitIn(BaseModel):
-    title: str = ""
-
-
-class RulesIn(BaseModel):
-    rules: Dict[str, Any]
-
-
-class DirIn(BaseModel):
-    path: str
-
-
-class FileIn(BaseModel):
-    path: str
-    content: str
 
 
 class DeleteIn(BaseModel):
@@ -127,6 +102,28 @@ class ExportIn(BaseModel):
     format: str = "docx"
 
 
+class DirIn(BaseModel):
+    path: str
+
+
+class BrowserIn(BaseModel):
+    url: str
+
+
+class ClaudeLaunchIn(BaseModel):
+    path: str
+    url: str = ""
+    document_id: str = ""
+    prompt: str = ""
+
+
+class LaunchAllIn(BaseModel):
+    path: str
+    url: str
+    document_id: str = ""
+    prompt: str = ""
+
+
 def _settings_payload() -> Dict[str, Any]:
     saved = state.load_state()
     config = google_auth.client_config()
@@ -141,11 +138,6 @@ def _settings_payload() -> Dict[str, Any]:
             "client_secret_set": bool(config["client_secret"]),
         },
         "managed": keyrouter.managed(),
-        "terminal": {
-            "claude_available": terminal.claude_available(),
-            "mcp_config_path": str(terminal.mcp_config_path()),
-            "mcp_config": terminal.mcp_config(),
-        },
         "paths": {
             "data": str(state.state_dir()),
             "exports": str(service._exports_dir()),
@@ -164,7 +156,6 @@ def status() -> Dict[str, Any]:
         "api_version": API_VERSION,
         "google": google_auth.status(),
         "managed": keyrouter.managed(),
-        "terminal": {"claude_available": terminal.claude_available()},
     }
 
 
@@ -364,18 +355,6 @@ def apply_style(document_id: str, body: StyleIn) -> Dict[str, Any]:
     )
 
 
-@router.post("/api/docs/{document_id}/rules")
-def apply_rules(document_id: str, body: ApplyRulesIn) -> Dict[str, Any]:
-    return service.apply_rules(
-        document_id,
-        rules=body.rules,
-        scope=body.scope,
-        dry_run=body.dry_run,
-        verify=body.verify,
-        expected_revision_id=body.expected_revision_id,
-    )
-
-
 @router.post("/api/docs/{document_id}/paragraph-style")
 def paragraph_style(document_id: str, body: ParagraphStyleIn) -> Dict[str, Any]:
     return service.set_paragraph_style(
@@ -427,96 +406,88 @@ def export_document(document_id: str, body: ExportIn) -> Dict[str, Any]:
     return service.export_document(document_id, fmt=body.format)
 
 
-# --------------------------------------------------------------- workspace
+# ------------------------------------------------------------- directories
+
+@router.get("/api/dirs")
+def list_dirs() -> Dict[str, Any]:
+    return {"directories": dirs.list_directories()}
 
 
-def _workspace_payload(document_id: str) -> Dict[str, Any]:
+@router.post("/api/dirs")
+def add_dir(body: DirIn) -> Dict[str, Any]:
+    entry = dirs.add_directory(body.path)
+    return {"directory": entry, "directories": dirs.list_directories()}
+
+
+@router.delete("/api/dirs")
+def delete_dir(path: str) -> Dict[str, Any]:
+    return {"directories": dirs.remove_directory(path)}
+
+
+@router.post("/api/dirs/init")
+def init_dir(body: DirIn) -> Dict[str, Any]:
+    entry = dirs.ensure_directory(body.path)
+    return {"directory": entry, "directories": dirs.list_directories()}
+
+
+# ----------------------------------------------------------------- launch
+
+@router.get("/api/launch/status")
+def launch_status() -> Dict[str, Any]:
+    return dirs.launch_status()
+
+
+@router.post("/api/launch/vscode")
+def launch_vscode(body: DirIn) -> Dict[str, Any]:
+    return dirs.open_vscode(body.path)
+
+
+@router.post("/api/launch/browser")
+def launch_browser(body: BrowserIn) -> Dict[str, Any]:
+    return dirs.open_browser(body.url)
+
+
+@router.post("/api/launch/claude")
+def launch_claude(body: ClaudeLaunchIn) -> Dict[str, Any]:
+    return dirs.open_claude(body.path, body.url, body.document_id, body.prompt)
+
+
+@router.post("/api/launch/all")
+def launch_all(body: LaunchAllIn) -> Dict[str, Any]:
+    return dirs.launch_all(body.path, body.url, body.document_id, body.prompt)
+
+
+@router.post("/api/launch/helper")
+def launch_helper() -> Dict[str, Any]:
+    return dirs.install_helper()
+
+
+# -------------------------------------------------------------------- mcp
+
+@router.get("/api/mcp/config")
+def mcp_config() -> Dict[str, Any]:
     return {
-        "doc_id": document_id,
-        "initialized": workspace.initialized(document_id),
-        "path": workspace.workspace_path(document_id),
-        "meta": workspace.load_meta(document_id),
-        "rules": workspace.load_rules(document_id),
-        "attached_dirs": workspace.attached_dirs(document_id),
-        "files": workspace.list_files(document_id),
-        "mcp_config": workspace.mcp_config(document_id),
-        "sessions": workspace.load_sessions(document_id),
+        "project": dirs.mcp_document(),
+        "server": dirs.mcp_server_config(),
+        "user": dirs.user_mcp_status(),
     }
 
 
-@router.get("/api/workspace/{document_id}")
-def get_workspace(document_id: str) -> Dict[str, Any]:
-    return _workspace_payload(document_id)
+@router.get("/api/mcp/user")
+def mcp_user() -> Dict[str, Any]:
+    return dirs.user_mcp_status()
 
 
-@router.post("/api/workspace/{document_id}/init")
-def init_workspace(document_id: str, body: WorkspaceInitIn) -> Dict[str, Any]:
-    workspace.ensure_workspace(document_id, title=body.title)
-    return _workspace_payload(document_id)
+@router.post("/api/mcp/user")
+def mcp_user_install() -> Dict[str, Any]:
+    return dirs.install_user_mcp()
 
 
-@router.put("/api/workspace/{document_id}/rules")
-def save_workspace_rules(document_id: str, body: RulesIn) -> Dict[str, Any]:
-    try:
-        workspace.save_rules(document_id, body.rules)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return _workspace_payload(document_id)
+@router.delete("/api/mcp/user")
+def mcp_user_remove() -> Dict[str, Any]:
+    return dirs.remove_user_mcp()
 
 
-@router.post("/api/workspace/{document_id}/dirs")
-def add_workspace_dir(document_id: str, body: DirIn) -> Dict[str, Any]:
-    workspace.ensure_workspace(document_id)
-    workspace.add_attached_dir(document_id, body.path)
-    return _workspace_payload(document_id)
-
-
-@router.delete("/api/workspace/{document_id}/dirs")
-def remove_workspace_dir(document_id: str, path: str) -> Dict[str, Any]:
-    workspace.remove_attached_dir(document_id, path)
-    return _workspace_payload(document_id)
-
-
-@router.get("/api/workspace/{document_id}/file")
-def read_workspace_file(document_id: str, path: str) -> Dict[str, Any]:
-    try:
-        return workspace.read_file(document_id, path)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=f"{exc} was not found") from exc
-    except (ValueError, OSError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@router.put("/api/workspace/{document_id}/file")
-def write_workspace_file(document_id: str, body: FileIn) -> Dict[str, Any]:
-    try:
-        return workspace.write_file(document_id, body.path, body.content)
-    except (ValueError, OSError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-# --------------------------------------------------------------- terminal
-
-@router.get("/api/terminal/config")
-def terminal_config() -> Dict[str, Any]:
-    saved = state.load_state()
-    return {
-        "command": saved["ui"]["terminal_command"],
-        "cwd": saved["ui"]["terminal_cwd"],
-        "claude_available": terminal.claude_available(),
-        "claude_argv": terminal.command_spec(saved["ui"]["terminal_command"], saved["ui"]["auto_approve_docs"]),
-        "mcp_config_path": str(terminal.mcp_config_path()),
-        "mcp_config": terminal.mcp_config(),
-        "sessions": terminal.list_sessions(),
-    }
-
-
-@router.get("/api/terminal/sessions")
-def terminal_sessions() -> Dict[str, Any]:
-    return {"sessions": terminal.list_sessions()}
-
-
-@router.post("/api/terminal/stop")
-def terminal_stop() -> Dict[str, Any]:
-    terminal.stop_all()
-    return {"ok": True, "sessions": terminal.list_sessions()}
+@router.get("/api/mcp/test")
+def mcp_test(path: str = "") -> Dict[str, Any]:
+    return dirs.test_user_mcp(path)

@@ -1,15 +1,13 @@
 from __future__ import annotations
 
-import asyncio
 import os
-from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import anchors, chat, gdocs, google_auth, ops, routes, routes_chat, routes_terminal, terminal
+from . import anchors, dirs, gdocs, google_auth, ops, routes
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -19,31 +17,12 @@ ERROR_TYPES = (
     ops.OpsError,
     ops.RevisionConflict,
     anchors.AnchorError,
-    terminal.TerminalError,
+    dirs.LaunchError,
 )
 
 
 def create_app() -> FastAPI:
-    async def reaper() -> None:
-        while True:
-            await asyncio.sleep(60)
-            try:
-                await chat.manager.sweep()
-                terminal.reap_detached()
-            except Exception:
-                pass
-
-    @asynccontextmanager
-    async def lifespan(app: FastAPI):
-        task = asyncio.create_task(reaper())
-        try:
-            yield
-        finally:
-            task.cancel()
-            await chat.manager.shutdown()
-            terminal.stop_all()
-
-    app = FastAPI(title="key-router Google Docs bridge", docs_url=None, redoc_url=None, lifespan=lifespan)
+    app = FastAPI(title="key-router Google Docs bridge", docs_url=None, redoc_url=None)
     required_token = os.environ.get("KEY_ROUTER_TOOL_TOKEN", "")
 
     @app.middleware("http")
@@ -66,8 +45,6 @@ def create_app() -> FastAPI:
         app.add_exception_handler(error_type, error_handler)
 
     app.include_router(routes.router)
-    app.include_router(routes_terminal.router)
-    app.include_router(routes_chat.router)
 
     if STATIC_DIR.is_dir():
         app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="ui")

@@ -4,9 +4,7 @@ import { api, EXPECTED_API_VERSION } from './api'
 export default function SettingsDrawer({ open, onClose, settings, onSaved }) {
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
-  const [command, setCommand] = useState('claude')
-  const [cwd, setCwd] = useState('')
-  const [autoApprove, setAutoApprove] = useState(false)
+  const [codeBinary, setCodeBinary] = useState('')
   const [busy, setBusy] = useState('')
   const [message, setMessage] = useState('')
   const pollRef = useRef(null)
@@ -15,9 +13,7 @@ export default function SettingsDrawer({ open, onClose, settings, onSaved }) {
     if (!settings) return
     setClientId(settings.google.client_id || '')
     setClientSecret('')
-    setCommand(settings.ui.terminal_command)
-    setCwd(settings.ui.terminal_cwd || '')
-    setAutoApprove(Boolean(settings.ui.auto_approve_docs))
+    setCodeBinary(settings.ui.code_binary || '')
   }, [settings, open])
 
   useEffect(() => () => clearInterval(pollRef.current), [])
@@ -95,28 +91,16 @@ export default function SettingsDrawer({ open, onClose, settings, onSaved }) {
     }
   }
 
-  async function saveTerminal() {
-    setBusy('terminal')
+  async function saveCodeBinary() {
+    setBusy('code')
     try {
-      const updated = await api('/api/settings', {
-        method: 'PUT',
-        body: { ui: { terminal_command: command, terminal_cwd: cwd, auto_approve_docs: autoApprove } },
-      })
+      const updated = await api('/api/settings', { method: 'PUT', body: { ui: { code_binary: codeBinary } } })
       onSaved?.(updated)
-      setMessage('Terminal defaults saved.')
+      setMessage('VS Code binary saved.')
     } catch (error) {
       setMessage(error.message)
     } finally {
       setBusy('')
-    }
-  }
-
-  async function copySnippet() {
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(settings.terminal.mcp_config, null, 2))
-      setMessage('MCP config copied to the clipboard.')
-    } catch (error) {
-      setMessage('Could not access the clipboard.')
     }
   }
 
@@ -129,7 +113,7 @@ export default function SettingsDrawer({ open, onClose, settings, onSaved }) {
         <header className="drawer-head">
           <div>
             <h2>Settings</h2>
-            <p className="muted small">Google connection, terminal defaults and MCP wiring.</p>
+            <p className="muted small">Google connection, VS Code binary and paths.</p>
           </div>
           <button className="btn icon" onClick={onClose} title="Close">
             ×
@@ -183,53 +167,29 @@ export default function SettingsDrawer({ open, onClose, settings, onSaved }) {
               <li>Enable the Google Docs API and Google Drive API in a Google Cloud project.</li>
               <li>Configure the OAuth consent screen (External, Testing) and add your account as a test user.</li>
               <li>Create an OAuth client of type <b>Desktop app</b>, then paste its ID and secret here.</li>
-              <li>Connect. The tool asks for the <code>documents</code> and Drive scopes.</li>
+              <li>Connect. The MCP server uses the stored token for every Claude session.</li>
             </ol>
           </div>
         </section>
 
         <section className="drawer-section">
-          <h3>Terminal defaults</h3>
-          <div className="row wrap">
-            <div className="field inline">
-              <label>Command</label>
-              <select value={command} onChange={(event) => setCommand(event.target.value)}>
-                <option value="claude">claude</option>
-                <option value="bash">bash</option>
-              </select>
-            </div>
-            <div className="field grow">
-              <label>Working directory</label>
-              <input value={cwd} onChange={(event) => setCwd(event.target.value)} placeholder="default: tool directory" />
-            </div>
+          <h3>VS Code</h3>
+          <div className="field">
+            <label>VS Code CLI binary</label>
+            <input
+              value={codeBinary}
+              onChange={(event) => setCodeBinary(event.target.value)}
+              placeholder="code (leave empty to auto-detect)"
+            />
           </div>
-          <label className="check">
-            <input type="checkbox" checked={autoApprove} onChange={(event) => setAutoApprove(event.target.checked)} />
-            Auto-approve the gdocs_* MCP tools when starting Claude
-          </label>
           <div className="row">
-            <button className="btn" onClick={saveTerminal} disabled={busy === 'terminal'}>
-              {busy === 'terminal' ? 'Saving…' : 'Save terminal defaults'}
+            <button className="btn" onClick={saveCodeBinary} disabled={busy === 'code'}>
+              {busy === 'code' ? 'Saving…' : 'Save binary'}
             </button>
-            <span className={`chip ${settings.terminal.claude_available ? 'ok' : 'warn'}`}>
-              {settings.terminal.claude_available ? 'claude found' : 'claude not in PATH'}
-            </span>
           </div>
-        </section>
-
-        <section className="drawer-section">
-          <h3>MCP setup</h3>
           <p className="muted small">
-            The terminal launches Claude with this config automatically. Copy it if you want to use the tools in another
-            Claude Code session.
+            Used by the Agent panel to open folders and the Simple Browser. The helper extension is installed from there.
           </p>
-          <pre className="snippet">{JSON.stringify(settings.terminal.mcp_config, null, 2)}</pre>
-          <div className="row">
-            <button className="btn ghost" onClick={copySnippet}>
-              Copy JSON
-            </button>
-            <span className="muted small mono">{settings.terminal.mcp_config_path}</span>
-          </div>
         </section>
 
         <section className="drawer-section">

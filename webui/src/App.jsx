@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, EXPECTED_API_VERSION } from './api'
-import ChatPane from './ChatPane'
+import AgentPanel from './AgentPanel'
+import AuditPanel from './AuditPanel'
 import DocPane from './DocPane'
 import DocPicker from './DocPicker'
 import SettingsDrawer from './SettingsDrawer'
 import SplitPane from './SplitPane'
-import TerminalPane from './TerminalPane'
-import WorkspaceDrawer from './WorkspaceDrawer'
 
 export default function App() {
   const [settings, setSettings] = useState(null)
@@ -18,9 +17,7 @@ export default function App() {
   const [ratio, setRatio] = useState(0.5)
   const [error, setError] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [workspaceOpen, setWorkspaceOpen] = useState(false)
-  const [workspaceTab, setWorkspaceTab] = useState('rules')
-  const [rightTab, setRightTab] = useState('chat')
+  const [rightTab, setRightTab] = useState('agent')
   const [booting, setBooting] = useState(true)
 
   const revisionRef = useRef('')
@@ -74,7 +71,7 @@ export default function App() {
           initialized.current = true
           setView(loaded.ui.doc_view || 'rendered')
           setRatio(loaded.ui.split_ratio || 0.5)
-          setRightTab(loaded.ui.right_tab || 'chat')
+          setRightTab(loaded.ui.right_tab || 'agent')
           if (loaded.ui.last_document_id) {
             openDocument({ id: loaded.ui.last_document_id, title: '' })
           }
@@ -144,11 +141,6 @@ export default function App() {
       .catch((caught) => setError(caught.message))
   }
 
-  function openWorkspace(tab = 'rules') {
-    setWorkspaceTab(tab)
-    setWorkspaceOpen(true)
-  }
-
   const google = settings?.google
   const versionMismatch = settings && settings.api_version !== EXPECTED_API_VERSION
 
@@ -159,7 +151,7 @@ export default function App() {
           <span className="logo">GD</span>
           <div className="brand-text">
             <h1>Google Docs bridge</h1>
-            <p>Claude edits the doc beside you</p>
+            <p>Claude Code in VS Code, doc on the left</p>
           </div>
         </div>
 
@@ -223,35 +215,34 @@ export default function App() {
             loading={htmlLoading}
             revision={revision}
             onRefresh={refreshDocument}
-            onAudit={() => openWorkspace('audit')}
+            onAudit={() => changeRightTab('audit')}
           />
         }
         right={
           <div className="right-stack">
             <div className="right-tabs">
-              <button className={rightTab === 'chat' ? 'active' : ''} onClick={() => changeRightTab('chat')}>
-                Chat
+              <button className={rightTab === 'agent' ? 'active' : ''} onClick={() => changeRightTab('agent')}>
+                Agent
               </button>
-              <button className={rightTab === 'terminal' ? 'active' : ''} onClick={() => changeRightTab('terminal')}>
-                Terminal
+              <button className={rightTab === 'audit' ? 'active' : ''} onClick={() => changeRightTab('audit')}>
+                Audit
               </button>
               <span className="right-tabs-spacer" />
-              <button className="btn ghost small" onClick={() => openWorkspace('rules')} disabled={!doc}>
-                Workspace
-              </button>
+              <span className="muted small">
+                {settings?.managed ? 'key-router managed' : 'standalone'}
+              </span>
             </div>
             <div className="right-body">
-              {rightTab === 'chat' ? (
-                <ChatPane
+              {rightTab === 'agent' ? (
+                <AgentPanel
                   doc={doc}
                   settings={settings}
                   onSaved={setSettings}
-                  onDocChanged={handleDocChanged}
-                  onOpenWorkspace={openWorkspace}
                   onError={setError}
+                  onAudit={() => changeRightTab('audit')}
                 />
               ) : (
-                <TerminalPane settings={settings} doc={doc} onSaved={setSettings} onError={setError} />
+                <AuditPanel doc={doc} onChanged={handleDocChanged} onError={setError} />
               )}
             </div>
           </div>
@@ -268,15 +259,6 @@ export default function App() {
           onSaved={setSettings}
         />
       )}
-
-      <WorkspaceDrawer
-        open={workspaceOpen}
-        doc={doc}
-        initialTab={workspaceTab}
-        onClose={() => setWorkspaceOpen(false)}
-        onChanged={handleDocChanged}
-        onError={setError}
-      />
     </div>
   )
 }

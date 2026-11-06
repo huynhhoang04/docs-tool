@@ -778,7 +778,6 @@ class DocsOps:
         scope: Any = "document",
         named_style: Optional[str] = None,
         rules: Optional[Dict[str, Any]] = None,
-        template: Optional[Dict[str, Any]] = None,
         clear_direct: bool = True,
         dry_run: bool = False,
         verify: bool = True,
@@ -794,8 +793,8 @@ class DocsOps:
             targets: List[Dict[str, Any]] = []
             for paragraph in paragraphs:
                 target_named = self._normalize_named_style(named_style) if named_style else paragraph.get("named_style", "NORMAL_TEXT")
-                target_style = audit.style_for(doc, target_named, rules, template)
-                paragraph_style, paragraph_fields = audit.paragraph_style_for(target_named, rules, template)
+                target_style = audit.style_for(doc, target_named, rules)
+                paragraph_style, paragraph_fields = audit.paragraph_style_for(target_named, rules)
                 targets.append(
                     {
                         "paragraph": paragraph,
@@ -808,9 +807,6 @@ class DocsOps:
 
             if dry_run:
                 requests: List[Dict[str, Any]] = []
-                document_request = audit.document_style_request(template) if template else None
-                if document_request:
-                    requests.append(document_request)
                 for target in targets:
                     requests.extend(
                         self._paragraph_requests(
@@ -839,14 +835,11 @@ class DocsOps:
                     "requests": requests[:20],
                 }
 
-            document_request = audit.document_style_request(template) if template else None
             batches = 0
             chunk_size = 60
             for offset in range(0, len(targets), chunk_size):
                 chunk = targets[offset:offset + chunk_size]
                 requests: List[Dict[str, Any]] = []
-                if offset == 0 and document_request:
-                    requests.append(document_request)
                 for target in chunk:
                     requests.extend(
                         self._paragraph_requests(
@@ -895,46 +888,6 @@ class DocsOps:
                     for target in targets
                 ],
             }
-
-    def apply_rules(
-        self,
-        document_id: str,
-        rules: Optional[Dict[str, Any]] = None,
-        scope: Any = "document",
-        dry_run: bool = False,
-        verify: bool = True,
-        expected_revision_id: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        if rules is None:
-            try:
-                from . import workspace
-
-                rules = workspace.load_rules(document_id)
-            except Exception:
-                rules = {}
-        if not isinstance(rules, dict) or not rules:
-            raise OpsError("No document rules configured. Save docs-rules.json first.")
-
-        template = None
-        if rules.get("mode") == "template" and rules.get("template_document_id"):
-            template_doc = gdocs.get_document(str(rules["template_document_id"]))
-            template = audit.template_spec(template_doc)
-
-        result = self.apply_style(
-            document_id,
-            scope=scope,
-            named_style=None,
-            rules=rules,
-            template=template,
-            clear_direct=True,
-            dry_run=dry_run,
-            verify=verify,
-            expected_revision_id=expected_revision_id,
-        )
-        result["mode"] = rules.get("mode", "blank")
-        if template:
-            result["template_document_id"] = rules.get("template_document_id", "")
-        return result
 
     def set_paragraph_style(
         self,

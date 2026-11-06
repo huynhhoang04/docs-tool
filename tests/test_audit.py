@@ -36,16 +36,6 @@ def test_audit_flags_fake_headings_and_body_like_headings():
     assert report["summary"]["manual_numbering"] == 1
 
 
-def test_template_spec_copies_named_and_document_styles():
-    doc = load_doc("doc_styled.json")
-    spec = audit.template_spec(doc)
-    assert spec["mode"] == "template"
-    assert spec["named_styles"]["HEADING_1"]["text_style"]["fontSize"]["magnitude"] == 16
-    assert spec["document_style"]["marginTop"]["magnitude"] == 72
-    request = audit.document_style_request(spec)
-    assert request["updateDocumentStyle"]["fields"].startswith("marginTop")
-
-
 def test_style_for_applies_rules_on_top_of_named_style():
     doc = load_doc("doc_styled.json")
     rules = {
@@ -68,11 +58,3 @@ def test_style_for_applies_rules_on_top_of_named_style():
     assert paragraph_style["alignment"] == "JUSTIFIED"
     assert paragraph_style["lineSpacing"] == 150
     assert "lineSpacing" in fields
-
-
-def test_template_style_wins_over_document_named_style():
-    doc = load_doc("doc_styled.json")
-    template = audit.template_spec(load_doc("doc_styled.json"))
-    template["named_styles"]["NORMAL_TEXT"]["text_style"]["fontSize"] = {"magnitude": 11, "unit": "PT"}
-    target = audit.style_for(doc, "NORMAL_TEXT", None, template)
-    assert target["size"] == 11.0

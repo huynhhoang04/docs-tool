@@ -1,11 +1,11 @@
-"""Persistent tool state: UI preferences and the connected Google account."""
+"""Persistent tool state: UI preferences, managed directories, Google account."""
 from __future__ import annotations
 
 import json
 import os
 import tempfile
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 
 def state_dir() -> Path:
@@ -26,14 +26,11 @@ def empty_state() -> Dict[str, Any]:
             "last_document_id": "",
             "doc_view": "rendered",
             "split_ratio": 0.5,
-            "terminal_command": "claude",
-            "terminal_cwd": "",
-            "auto_approve_docs": False,
-            "right_tab": "chat",
-            "chat_model": "",
-            "permission_mode": "acceptEdits",
-            "last_session_id": "",
+            "right_tab": "agent",
+            "last_dir": "",
+            "code_binary": "",
         },
+        "dirs": [],
         "google": {
             "account_email": "",
             "connected_at": "",
@@ -55,6 +52,19 @@ def _ratio(value: Any) -> float:
     return min(0.8, max(0.2, number))
 
 
+def _dirs(value: Any) -> List[str]:
+    if not isinstance(value, list):
+        return []
+    result: List[str] = []
+    for item in value:
+        if not isinstance(item, str):
+            continue
+        text = item.strip()
+        if text and text not in result:
+            result.append(text)
+    return result
+
+
 def load_state() -> Dict[str, Any]:
     path = state_path()
     if not path.exists():
@@ -74,18 +84,12 @@ def load_state() -> Dict[str, Any]:
         view = ui.get("doc_view")
         state["ui"]["doc_view"] = view if view in ("drive", "rendered") else "rendered"
         state["ui"]["split_ratio"] = _ratio(ui.get("split_ratio"))
-        command = ui.get("terminal_command")
-        state["ui"]["terminal_command"] = command if command in ("claude", "bash") else "claude"
-        state["ui"]["terminal_cwd"] = _str(ui.get("terminal_cwd"))
-        state["ui"]["auto_approve_docs"] = bool(ui.get("auto_approve_docs"))
         tab = ui.get("right_tab")
-        state["ui"]["right_tab"] = tab if tab in ("chat", "terminal") else "chat"
-        state["ui"]["chat_model"] = _str(ui.get("chat_model"))
-        mode = ui.get("permission_mode")
-        state["ui"]["permission_mode"] = (
-            mode if mode in ("default", "acceptEdits", "plan", "bypassPermissions", "dontAsk", "auto") else "acceptEdits"
-        )
-        state["ui"]["last_session_id"] = _str(ui.get("last_session_id"))
+        state["ui"]["right_tab"] = tab if tab in ("agent", "audit") else "agent"
+        state["ui"]["last_dir"] = _str(ui.get("last_dir"))
+        state["ui"]["code_binary"] = _str(ui.get("code_binary"))
+
+    state["dirs"] = _dirs(raw.get("dirs"))
 
     google = raw.get("google")
     if isinstance(google, dict):

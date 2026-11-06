@@ -92,15 +92,13 @@ def test_format_range_rejects_bad_heading(fake_google):
         service.format_range("doc", 23, 39, {"heading": "garbage"}, dry_run=True)
 
 
-def test_apply_rules_uses_body_and_heading_specs(fake_google):
+def test_apply_style_with_rules_uses_body_and_heading_specs(fake_google):
     service = ops.DocsOps()
     rules = {
-        "mode": "blank",
-        "language": "vi",
         "body": {"font": "Times New Roman", "size": 12, "color": [0, 0, 0], "alignment": "JUSTIFIED"},
         "headings": {"HEADING_1": {"font": "Arial", "size": 15, "bold": True}},
     }
-    result = service.apply_rules("doc", rules=rules, dry_run=True)
+    result = service.apply_style("doc", scope="document", rules=rules, dry_run=True)
     body = _style(result["requests"], 47)
     assert body["textStyle"]["weightedFontFamily"]["fontFamily"] == "Times New Roman"
     assert body["textStyle"]["fontSize"]["magnitude"] == 12.0
@@ -110,15 +108,6 @@ def test_apply_rules_uses_body_and_heading_specs(fake_google):
     heading = _style(result["requests"], 14)
     assert heading["textStyle"]["weightedFontFamily"]["fontFamily"] == "Arial"
     assert heading["textStyle"]["fontSize"]["magnitude"] == 15.0
-
-
-def test_apply_rules_template_applies_document_style(fake_google):
-    service = ops.DocsOps()
-    rules = {"mode": "template", "template_document_id": "template"}
-    result = service.apply_rules("doc", rules=rules, dry_run=True)
-    first = result["requests"][0]
-    assert "updateDocumentStyle" in first
-    assert "marginTop" in first["updateDocumentStyle"]["fields"]
 
 
 def test_set_paragraph_style_turns_fake_heading_into_body(fake_google):

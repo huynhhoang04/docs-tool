@@ -1,41 +1,41 @@
-# Google Docs bridge
+# Google Docs bridge + VS Code launcher
 
-A key-router tool that puts **Claude Code and the Google Doc side by side**. The left pane shows the document; the right pane is a Claude Code chat with image paste, resumable sessions, permission prompts, and a per-document workspace. A terminal tab is still available for debugging.
+A key-router tool with two halves:
 
-Standalone FastAPI backend + React/Vite UI served from `static/`. Claude talks to the docs through an MCP stdio server (`gdocs_*` tools, server name `gdocs-bridge`), and through `claude-agent-sdk` for the chat.
+* **Left** — the Google Doc: picker, Google/Rendered preview, revisions.
+* **Right** — a small launcher: manage directories, initialize them for Claude Code, manage the `gdocs-bridge` MCP server, check VS Code/CLI/extension versions, and open VS Code, the document in the VS Code Simple Browser, and Claude Code with a document prompt.
 
-## v2 highlights
+The agent itself runs in the **Claude Code VS Code extension** (`anthropic.claude-code`), not inside this tool. That is where images, slash commands, skills and session management live. This tool supplies the Google Docs MCP server (`gdocs_*`) and configures the workspace.
 
-* **Chat, not just a TUI** — streaming replies, tool cards with applied ranges/warnings, paste or drag images, stop button.
-* **Sessions** — list, rename, and resume conversations across restarts and days. Claude's transcripts live in the workspace, so context survives.
-* **Workspace per document** — `CLAUDE.md`, a `google-docs` skill, `docs-rules.json`, `knowledge/`, attached directories, and its own sessions.
-* **Rules interview** — the skill asks about blank vs template, fonts, sizes, colors, spacing, numbering, and saves the answers.
-* **Formatting you can trust** — audit the real styles, reset direct formatting, turn a fake heading back into body text, apply a template, and verify every write.
-* **Server-enforced revisions** — every `batchUpdate` carries `writeControl.requiredRevisionId`; stale writes fail with a 409 instead of landing on the wrong text.
+## What this tool does not do
+
+* No chat panel, no terminal, no workspace-per-document, no sessions.
+* No document-rules form or template system. Write a `rule.md` in the directory yourself; `CLAUDE.md` and the skill tell Claude to read it.
+* It does not install the Claude CLI or the VS Code extension. It only shows whether they are present and their versions.
 
 ## Requires
 
 * Python 3.11+
 * A Google Cloud **Desktop app** OAuth client with the Docs API and Drive API enabled
-* The `claude` CLI (the Python SDK bundles one, or set `DOCS_TOOL_CLAUDE_CLI`)
-* Node only if you rebuild the UI
+* VS Code with the **Claude Code** extension (`anthropic.claude-code`)
+* `code` and `claude` in `PATH` (the `code` binary can be set in Settings)
+* Node only to rebuild the UI
 
 ## Run
 
 ```bash
 pip install -r requirements.txt
 python -m docs_tool --port 9110
-# http://127.0.0.1:9110
 
 python -m pytest -q
 ```
 
 First run:
 
-1. Settings → paste the OAuth client ID/secret → **Connect Google**.
-2. Pick a document in the header.
-3. Press **Rules** (or ask Claude to use the `google-docs` skill) and answer the formatting questions.
-4. Preview and apply the rules, then ask Claude to edit the document.
+1. **Settings** → paste the OAuth client ID/secret → **Connect Google**.
+2. **Agent → Directories** → add an absolute path → **Initialize**.
+3. **Agent → MCP server** → **Install user-scope MCP** (recommended, one time).
+4. Pick a Google Doc in the header, then **Open VS Code**, **Open doc in VS Code browser**, **Open Claude Code**, or **Launch all**.
 
 key-router sets these environment variables when it starts the tool:
 
@@ -43,69 +43,60 @@ key-router sets these environment variables when it starts the tool:
 | --- | --- |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | OAuth client for the Desktop app |
 | `KEY_ROUTER_URL` | key-router base URL (credential storage) |
-| `KEY_ROUTER_TOOL_TOKEN` | per-start session token; required by `/api/*`, `/ws/chat`, `/ws/terminal` |
+| `KEY_ROUTER_TOOL_TOKEN` | per-start session token; required by `/api/*` |
 | `KEY_ROUTER_TOOL_DATA` | persistent data directory (default `.key-router/data/docs-tool`) |
 | `TOOL_DIR` | installation directory |
-| `DOCS_TOOL_CLAUDE_CLI` | optional path to a specific `claude` binary |
 
-## Chat
+## Directories
 
-* **Sessions** are listed per document and stored under `<data>/workspaces/<doc_id>/`. Claude's own transcript is resumed with `--resume`; the panel's history is a JSONL transcript in the workspace.
-* **Images** are uploaded to `<data>/uploads` and sent as base64 content blocks (PNG/JPEG/GIF/WebP, 10 MB each, 5 per message).
-* **Permissions** — the docs tools and file reads/edits are pre-approved; anything else (Bash, network, …) shows Allow / Always allow / Deny in the chat. If no chat is connected, the call is denied rather than left hanging.
-* **Modes** — `acceptEdits` (default), `default`, `plan`, `dontAsk`, `bypassPermissions`.
-* **Workspace** — the chat runs with the document workspace as cwd, loads `CLAUDE.md` and the `google-docs` skill, and passes attached directories with `--add-dir`.
-* **Models** — optional alias such as `sonnet`, `opus`, `haiku`, or a full model id.
-
-## Document workspace
-
-`<data>/workspaces/<doc_id>/`:
+Directories are a **global list**; they are not tied to a Google Doc. `Initialize` is idempotent and writes:
 
 ```
-workspace.json         doc id/title, attached dirs, allowed tools
-CLAUDE.md              marker block regenerated when the doc/rules change
-.claude/skills/google-docs/SKILL.md
-docs-rules.json        body/headings/title/template rules
-knowledge/             reference material; add files here
-sessions.json          session titles/timestamps
-transcripts/<id>.jsonl
-.mcp.json              same gdocs-bridge config for running claude manually
+<dir>/
+  CLAUDE.md                         marker block; user text outside it is preserved
+  .claude/skills/google-docs/SKILL.md
+  .claude/settings.local.json       enableAllProjectMcpServers + permissions.allow
+  .mcp.json                         gdocs-bridge stdio config
 ```
 
-The **Workspace** drawer has Rules, Directories, Files, Audit, and Setup tabs. Rules can be blank-document values or a template; "Use current doc as template" reads the document's named styles and page setup into the form. Directories are passed to Claude as `--add-dir`. Files can be previewed and edited; edits to `CLAUDE.md` outside the marker block survive regeneration.
+It never creates `rule.md` or a rules JSON. `rule.md` is yours; the skill and `CLAUDE.md` read it if present.
 
-## Formatting engine
+## MCP
 
-The Docs API reports effective styles, not whether a property is direct formatting. The audit and style tools recover enough of that distinction to fix the common failure mode where body paragraphs are painted with a heading style, or headings were pasted as bold body text.
+`gdocs-bridge` is a stdio server (`python -m docs_tool.mcp`). Two scopes:
 
-* `gdocs_audit` — named styles, document style, per-paragraph runs, flags: `body_looks_like_heading`, `heading_looks_like_body`, `mixed_fonts`, `mixed_sizes`, `manual_numbering`, `manual_bullet`, `direct_formatting`.
-* `gdocs_apply_style` — apply a named style and target text style to a scope (document, anchor, anchor range or index range). `clear_direct: true` uses `fields:"*"` to reset bold/size/color/font/background/link to the paragraph's named style; paragraph style is written **before** text style.
-* `gdocs_set_paragraph_style` — fix one paragraph (for example `HEADING_2` → `NORMAL_TEXT` with direct formatting cleared).
+* **Project** — the `.mcp.json` written by `Initialize`. Claude Code may ask for approval once per project.
+* **User** — `Install user-scope MCP` runs `claude mcp add --scope user gdocs-bridge ...`, which writes to `~/.claude.json` and is available in every project without approval. Recommended for VS Code.
+
+The panel shows both states, can run `claude mcp list` in the selected directory, and copies the JSON.
+
+The server env is `KEY_ROUTER_TOOL_DATA` / `DOCS_TOOL_DATA` (data dir, where the Google token lives) and `PYTHONPATH` (tool dir). It does **not** need the HTTP server; the MCP process talks to Google directly.
+
+MCP tools:
+
+`gdocs_list`, `gdocs_get`, `gdocs_outline`, `gdocs_create`, `gdocs_append`, `gdocs_insert`, `gdocs_replace`, `gdocs_format`, `gdocs_delete_range`, `gdocs_batch`, `gdocs_export`, `gdocs_audit`, `gdocs_apply_style`, `gdocs_set_paragraph_style`, `gdocs_clear_formatting`.
+
+## Format engine
+
+Kept because it is what makes docs edits effective:
+
+* `gdocs_audit` — named styles, direct formatting, fake headings, missing heading styles, mixed fonts/sizes, manual numbering.
+* `gdocs_apply_style` — apply a named style and style spec to a scope. `clear_direct: true` resets bold/size/color/font/background/link to the paragraph's named style; paragraph style is written before text style.
+* `gdocs_set_paragraph_style` — fix one paragraph (for example a `HEADING_2` that should be `NORMAL_TEXT`).
 * `gdocs_clear_formatting` — reset a scope to `NORMAL_TEXT`.
-* `gdocs_apply_rules` — apply `docs-rules.json` or a template; template mode copies named styles and page setup.
-* `gdocs_rules_get` / `gdocs_rules_save` — the workspace rules file.
 
-List items keep their tabs; inline code and links are re-applied after the reset. Large restyles are chunked and re-read the revision between batches; `dry_run: true` returns the exact requests and a preview.
+Every write uses `writeControl.requiredRevisionId`, re-reads the document and returns `warnings`/`needs_review`. Anchors (`after_heading`, `after_text`, `index`, `end`) are the safe way to write; the agent should never guess indexes.
 
-## Editing model
+## VS Code integration
 
-Anchors are the safe way to write. All of these are accepted by `gdocs_insert` / `docs_tool.cli insert`:
-
-```json
-{"type": "after_heading", "text": "Results"}
-{"type": "before_heading", "text": "Appendix"}
-{"type": "after_text", "text": "Total revenue"}
-{"type": "index", "index": 42}
-"end"
-```
-
-Add `"occurrence": 2` when several paragraphs match; an ambiguous anchor fails with the candidate list. `match_case` defaults to false. Every write re-reads the document and returns `warnings`/`needs_review`.
-
-## MCP tools
-
-`python -m docs_tool.mcp` exposes:
-
-`gdocs_list`, `gdocs_get`, `gdocs_outline`, `gdocs_create`, `gdocs_append`, `gdocs_insert`, `gdocs_replace`, `gdocs_format`, `gdocs_delete_range`, `gdocs_batch`, `gdocs_export`, `gdocs_audit`, `gdocs_apply_style`, `gdocs_apply_rules`, `gdocs_set_paragraph_style`, `gdocs_clear_formatting`, `gdocs_rules_get`, `gdocs_rules_save`.
+* **Open VS Code** — runs `code <dir>`.
+* **Open doc in VS Code browser** — the Claude extension has no browser command; a tiny helper extension (`docs-tool.docs-tool-launcher`) registers
+  `vscode://docs-tool.docs-tool-launcher/open-browser?url=...` and calls `simpleBrowser.show`.
+  Install it from the panel (built as a VSIX and installed with `code --install-extension`). If it is missing, the button falls back to the external browser.
+* **Open Claude Code** — opens the folder, then
+  `vscode://anthropic.claude-code/open?prompt=<urlencoded>` (the extension's URI handler calls `claude-vscode.primaryEditor.open`).
+  The prompt contains the doc URL/ID and the instruction to read `rule.md` and use the `gdocs_*` tools with anchors/audit/verify.
+* **Launch all** — VS Code, Simple Browser, Claude; each step is reported in a small log.
 
 ## CLI
 
@@ -116,9 +107,7 @@ python -m docs_tool.cli append <doc_id> --markdown-file notes.md
 python -m docs_tool.cli insert <doc_id> --after-heading "Results" --markdown-file section.md
 python -m docs_tool.cli replace <doc_id> --find old --replace new
 python -m docs_tool.cli audit <doc_id>
-python -m docs_tool.cli rules <doc_id> [--file docs-rules.json]
 python -m docs_tool.cli apply-style <doc_id> --named-style NORMAL_TEXT --dry-run
-python -m docs_tool.cli apply-rules <doc_id> --dry-run
 python -m docs_tool.cli export <doc_id> --format pdf
 python -m docs_tool.cli auth-status
 ```
@@ -131,17 +120,16 @@ python -m docs_tool.cli auth-status
 cd webui && npm install && npm run build
 ```
 
-Left pane: **Rendered** (default) is an HTML mirror built from the Docs API; **Google** embeds the Drive preview (read-only, cookie-dependent). The revision chip and the 3s poll keep the mirror current; the Audit button opens the format report. Right pane: **Chat** or **Terminal**. The divider is draggable and the ratio is persisted.
+Right tabs: **Agent** (status, directories, launch, MCP) and **Audit** (format report with a Fix button per paragraph). The doc pane stays on the left; **Rendered** is the default mirror, **Google** is the Drive preview cross-check.
 
 ## Google Cloud setup
 
-1. Create (or pick) a Google Cloud project.
-2. Enable **Google Docs API** and **Google Drive API**.
-3. Configure the OAuth consent screen: External, Testing, and add your Google account as a test user.
-4. Create credentials → OAuth client ID → **Desktop app**.
-5. Paste the client ID and secret into Settings, then Connect.
+1. Enable **Google Docs API** and **Google Drive API**.
+2. OAuth consent screen: External, Testing, add your account as a test user.
+3. Create an OAuth client ID of type **Desktop app**.
+4. Paste the ID/secret into Settings, then Connect.
 
-Scopes: `documents`, `drive.metadata.readonly`, `drive.readonly`, `drive.file`. The "Google hasn't verified this app" notice is expected while the app is in Testing.
+Scopes: `documents`, `drive.metadata.readonly`, `drive.readonly`, `drive.file`. The "Google hasn't verified this app" notice is expected in Testing.
 
 ## Install from key-router
 
@@ -157,12 +145,12 @@ curl -X POST http://127.0.0.1:<key-router-port>/api/tools/install \
 
 ## Tests
 
-`python -m pytest -q` covers OAuth/refresh, Drive queries, markdown → batchUpdate ranges (UTF-16, nested lists), Docs → markdown/outline/HTML, anchors, revisions, table ordering, the format audit/style engine, workspace files/rules/sessions, the chat runtime with a fake SDK, uploads, chat routes and tokens. CI runs Linux + Windows (PTY and live Claude tests skip where unavailable) and builds the UI on Linux.
+`python -m pytest -q` covers auth/refresh, Drive, markdown ↔ Docs, anchors, revisions, the format audit/style engine, MCP tools, directory initialization, MCP user/project config, VSIX packaging and launch command construction. CI runs Linux + Windows and builds the UI on Linux.
 
 ## Limitations
 
-* Chat is Claude Code only (no Codex runtime yet).
-* The VS Code extension is not embedded; this is an equivalent chat panel inside the dashboard.
-* Windows PTY is not supported; the chat works, the terminal tab does not.
-* Google Docs cannot change named-style definitions, list/table style definitions, comments, or suggestion mode through the API.
-* The SDK wheel bundles a Claude Code CLI; `DOCS_TOOL_CLAUDE_CLI` lets you point at another build.
+* Chat/sessions/images are in the Claude extension, not here.
+* Windows/macOS URI opening uses `start`/`open`; the launcher is primarily tested on Linux.
+* The Simple Browser helper may need a VS Code reload after the first install.
+* Claude Code cannot change Google Docs named-style definitions, list/table style definitions, comments, or suggestion mode through the API.
+* The tool shows versions; it does not install or update the CLI/extension.
