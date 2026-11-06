@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, EXPECTED_API_VERSION } from './api'
-import DocPicker from './DocPicker'
+import ChatPane from './ChatPane'
 import DocPane from './DocPane'
+import DocPicker from './DocPicker'
 import SettingsDrawer from './SettingsDrawer'
 import SplitPane from './SplitPane'
 import TerminalPane from './TerminalPane'
+import WorkspaceDrawer from './WorkspaceDrawer'
 
 export default function App() {
   const [settings, setSettings] = useState(null)
@@ -12,10 +14,13 @@ export default function App() {
   const [revision, setRevision] = useState('')
   const [html, setHtml] = useState('')
   const [htmlLoading, setHtmlLoading] = useState(false)
-  const [view, setView] = useState('drive')
+  const [view, setView] = useState('rendered')
   const [ratio, setRatio] = useState(0.5)
   const [error, setError] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [workspaceOpen, setWorkspaceOpen] = useState(false)
+  const [workspaceTab, setWorkspaceTab] = useState('rules')
+  const [rightTab, setRightTab] = useState('chat')
   const [booting, setBooting] = useState(true)
 
   const revisionRef = useRef('')
@@ -67,8 +72,9 @@ export default function App() {
         setSettings(loaded)
         if (!initialized.current) {
           initialized.current = true
-          setView(loaded.ui.doc_view || 'drive')
+          setView(loaded.ui.doc_view || 'rendered')
           setRatio(loaded.ui.split_ratio || 0.5)
+          setRightTab(loaded.ui.right_tab || 'chat')
           if (loaded.ui.last_document_id) {
             openDocument({ id: loaded.ui.last_document_id, title: '' })
           }
@@ -93,19 +99,26 @@ export default function App() {
           setRevision(current.revision_id)
           revisionRef.current = current.revision_id
           setDoc((previous) => (previous ? { ...previous, title: current.title || previous.title } : previous))
-          if (view === 'rendered') loadHtml(doc.id)
+          loadHtml(doc.id)
         }
       } catch (caught) {
         /* polling errors are noisy; keep the last good state */
       }
     }, 3000)
     return () => clearInterval(timer)
-  }, [doc, view, loadHtml])
+  }, [doc, loadHtml])
 
   function changeView(next) {
     setView(next)
     if (next === 'rendered' && doc) loadHtml(doc.id)
     api('/api/settings', { method: 'PUT', body: { ui: { doc_view: next } } })
+      .then(setSettings)
+      .catch(() => {})
+  }
+
+  function changeRightTab(next) {
+    setRightTab(next)
+    api('/api/settings', { method: 'PUT', body: { ui: { right_tab: next } } })
       .then(setSettings)
       .catch(() => {})
   }
@@ -116,16 +129,24 @@ export default function App() {
       .catch(() => {})
   }
 
+  const handleDocChanged = useCallback(() => {
+    if (doc?.id) loadHtml(doc.id)
+  }, [doc?.id, loadHtml])
+
   function refreshDocument() {
-    if (doc) loadHtml(doc.id)
-    if (doc) {
-      api(`/api/docs/${doc.id}/revision`)
-        .then((current) => {
-          setRevision(current.revision_id)
-          revisionRef.current = current.revision_id
-        })
-        .catch((caught) => setError(caught.message))
-    }
+    if (!doc) return
+    loadHtml(doc.id)
+    api(`/api/docs/${doc.id}/revision`)
+      .then((current) => {
+        setRevision(current.revision_id)
+        revisionRef.current = current.revision_id
+      })
+      .catch((caught) => setError(caught.message))
+  }
+
+  function openWorkspace(tab = 'rules') {
+    setWorkspaceTab(tab)
+    setWorkspaceOpen(true)
   }
 
   const google = settings?.google
@@ -173,8 +194,11 @@ export default function App() {
       )}
       {settings && !google?.connected && (
         <div className="banner info">
-          Google is not connected. <button className="link" onClick={() => setSettingsOpen(true)}>Open settings</button> to add
-          an OAuth client and sign in.
+          Google is not connected.{' '}
+          <button className="link" onClick={() => setSettingsOpen(true)}>
+            Open settings
+          </button>{' '}
+          to add an OAuth client and sign in.
         </div>
       )}
       {error && (
@@ -199,9 +223,39 @@ export default function App() {
             loading={htmlLoading}
             revision={revision}
             onRefresh={refreshDocument}
+            onAudit={() => openWorkspace('audit')}
           />
         }
-        right={<TerminalPane settings={settings} doc={doc} onSaved={setSettings} onError={setError} />}
+        right={
+          <div className="right-stack">
+            <div className="right-tabs">
+              <button className={rightTab === 'chat' ? 'active' : ''} onClick={() => changeRightTab('chat')}>
+                Chat
+              </button>
+              <button className={rightTab === 'terminal' ? 'active' : ''} onClick={() => changeRightTab('terminal')}>
+                Terminal
+              </button>
+              <span className="right-tabs-spacer" />
+              <button className="btn ghost small" onClick={() => openWorkspace('rules')} disabled={!doc}>
+                Workspace
+              </button>
+            </div>
+            <div className="right-body">
+              {rightTab === 'chat' ? (
+                <ChatPane
+                  doc={doc}
+                  settings={settings}
+                  onSaved={setSettings}
+                  onDocChanged={handleDocChanged}
+                  onOpenWorkspace={openWorkspace}
+                  onError={setError}
+                />
+              ) : (
+                <TerminalPane settings={settings} doc={doc} onSaved={setSettings} onError={setError} />
+              )}
+            </div>
+          </div>
+        }
       />
 
       {booting && <div className="boot">Loading…</div>}
@@ -214,6 +268,15 @@ export default function App() {
           onSaved={setSettings}
         />
       )}
+
+      <WorkspaceDrawer
+        open={workspaceOpen}
+        doc={doc}
+        initialTab={workspaceTab}
+        onClose={() => setWorkspaceOpen(false)}
+        onChanged={handleDocChanged}
+        onError={setError}
+      />
     </div>
   )
 }

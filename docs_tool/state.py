@@ -24,11 +24,15 @@ def empty_state() -> Dict[str, Any]:
     return {
         "ui": {
             "last_document_id": "",
-            "doc_view": "drive",
+            "doc_view": "rendered",
             "split_ratio": 0.5,
             "terminal_command": "claude",
             "terminal_cwd": "",
             "auto_approve_docs": False,
+            "right_tab": "chat",
+            "chat_model": "",
+            "permission_mode": "acceptEdits",
+            "last_session_id": "",
         },
         "google": {
             "account_email": "",
@@ -68,12 +72,20 @@ def load_state() -> Dict[str, Any]:
     if isinstance(ui, dict):
         state["ui"]["last_document_id"] = _str(ui.get("last_document_id"))
         view = ui.get("doc_view")
-        state["ui"]["doc_view"] = view if view in ("drive", "rendered") else "drive"
+        state["ui"]["doc_view"] = view if view in ("drive", "rendered") else "rendered"
         state["ui"]["split_ratio"] = _ratio(ui.get("split_ratio"))
         command = ui.get("terminal_command")
         state["ui"]["terminal_command"] = command if command in ("claude", "bash") else "claude"
         state["ui"]["terminal_cwd"] = _str(ui.get("terminal_cwd"))
         state["ui"]["auto_approve_docs"] = bool(ui.get("auto_approve_docs"))
+        tab = ui.get("right_tab")
+        state["ui"]["right_tab"] = tab if tab in ("chat", "terminal") else "chat"
+        state["ui"]["chat_model"] = _str(ui.get("chat_model"))
+        mode = ui.get("permission_mode")
+        state["ui"]["permission_mode"] = (
+            mode if mode in ("default", "acceptEdits", "plan", "bypassPermissions", "dontAsk", "auto") else "acceptEdits"
+        )
+        state["ui"]["last_session_id"] = _str(ui.get("last_session_id"))
 
     google = raw.get("google")
     if isinstance(google, dict):

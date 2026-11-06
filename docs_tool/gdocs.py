@@ -16,6 +16,11 @@ class GoogleAPIError(RuntimeError):
         self.status = status if 400 <= int(status) < 600 else 502
 
 
+class RevisionMismatch(GoogleAPIError):
+    def __init__(self, message: str) -> None:
+        super().__init__(message, 409)
+
+
 def _error_message(response: httpx.Response) -> str:
     try:
         payload = response.json()
@@ -67,10 +72,26 @@ def get_document(document_id: str) -> Dict[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
-def batch_update(document_id: str, requests: List[Dict[str, Any]]) -> Dict[str, Any]:
-    payload = request(
-        "POST",
-        f"{API_BASE}/documents/{document_id}:batchUpdate",
-        body={"requests": requests},
-    )
+def batch_update(
+    document_id: str,
+    requests: List[Dict[str, Any]],
+    required_revision_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    body: Dict[str, Any] = {"requests": requests}
+    if required_revision_id:
+        body["writeControl"] = {"requiredRevisionId": required_revision_id}
+    try:
+        payload = request(
+            "POST",
+            f"{API_BASE}/documents/{document_id}:batchUpdate",
+            body=body,
+        )
+    except GoogleAPIError as exc:
+        message = str(exc)
+        if required_revision_id and "revision" in message.lower():
+            raise RevisionMismatch(
+                f"Document changed since it was read (revision {required_revision_id}). "
+                "Read it again and retry with the new revision."
+            ) from exc
+        raise
     return payload if isinstance(payload, dict) else {}

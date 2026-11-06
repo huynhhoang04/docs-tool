@@ -8,11 +8,12 @@ JSON-RPC; log to stderr only.
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Optional
+import os
+from typing import Any, Dict, List, Optional, Union
 
 from mcp.server.fastmcp import FastMCP
 
-from . import ops
+from . import ops, workspace
 
 service = ops.ops
 
@@ -33,6 +34,15 @@ def _json(payload: Dict[str, Any]) -> str:
 
 def _fail(exc: Exception) -> str:
     return _json({"ok": False, "error": str(exc)})
+
+
+def _workspace_doc_id(explicit: str = "") -> str:
+    doc_id = explicit.strip() or os.environ.get("DOCS_TOOL_DOC_ID", "").strip()
+    if not doc_id:
+        raise RuntimeError(
+            "No document id for the workspace. Pass document_id or run this tool from the docs-tool chat."
+        )
+    return doc_id
 
 
 @mcp.tool()
@@ -240,6 +250,165 @@ def gdocs_export(document_id: str, format: str = "docx") -> str:
     """Export to docx, pdf, odt, rtf, txt, html or md into the tool's exports folder."""
     try:
         return _json(service.export_document(document_id, fmt=format))
+    except Exception as exc:
+        return _fail(exc)
+
+
+@mcp.tool()
+def gdocs_audit(document_id: str) -> str:
+    """Audit formatting: named styles, direct formatting, fake headings, mixed fonts, manual numbering."""
+    try:
+        return _json(service.audit_document(document_id))
+    except Exception as exc:
+        return _fail(exc)
+
+
+@mcp.tool()
+def gdocs_apply_style(
+    document_id: str,
+    scope: Union[str, Dict[str, Any]] = "document",
+    named_style: Optional[str] = None,
+    rules: Optional[Dict[str, Any]] = None,
+    clear_direct: bool = True,
+    dry_run: bool = False,
+    verify: bool = True,
+    expected_revision_id: Optional[str] = None,
+) -> str:
+    """Apply a consistent text/paragraph style to a scope.
+
+    scope: "document", {"anchor": ...}, {"anchor_from":..., "anchor_to":...},
+    {"start":..., "end":...}. named_style: NORMAL_TEXT, TITLE, SUBTITLE or
+    HEADING_1..6. clear_direct=true resets bold/size/color/font/background/link
+    to the paragraph's named style (this is what turns a fake heading back into
+    body text). Returns per-paragraph warnings and needs_review.
+    """
+    try:
+        return _json(
+            service.apply_style(
+                document_id,
+                scope=scope,
+                named_style=named_style,
+                rules=rules,
+                clear_direct=clear_direct,
+                dry_run=dry_run,
+                verify=verify,
+                expected_revision_id=expected_revision_id,
+            )
+        )
+    except Exception as exc:
+        return _fail(exc)
+
+
+@mcp.tool()
+def gdocs_apply_rules(
+    document_id: str,
+    rules: Optional[Dict[str, Any]] = None,
+    scope: Union[str, Dict[str, Any]] = "document",
+    dry_run: bool = False,
+    verify: bool = True,
+    expected_revision_id: Optional[str] = None,
+) -> str:
+    """Apply docs-rules.json (blank rules or a template) to the document.
+
+    When rules are omitted, the workspace rules file is used. In template mode
+    the template's named styles and document style are copied. Dry-run first
+    for a whole-document restyle, then apply after the user confirms.
+    """
+    try:
+        return _json(
+            service.apply_rules(
+                document_id,
+                rules=rules,
+                scope=scope,
+                dry_run=dry_run,
+                verify=verify,
+                expected_revision_id=expected_revision_id,
+            )
+        )
+    except Exception as exc:
+        return _fail(exc)
+
+
+@mcp.tool()
+def gdocs_set_paragraph_style(
+    document_id: str,
+    anchor: Union[str, Dict[str, Any]],
+    named_style: str,
+    overrides: Optional[Dict[str, Any]] = None,
+    clear_direct: bool = True,
+    dry_run: bool = False,
+    verify: bool = True,
+    expected_revision_id: Optional[str] = None,
+) -> str:
+    """Change one paragraph's named style (e.g. a fake HEADING_2 back to NORMAL_TEXT).
+
+    anchor examples: {"type":"after_heading","text":"Results"}, {"type":"index","index":42}.
+    clear_direct=true removes the direct bold/size/color that keeps it looking like a heading.
+    """
+    try:
+        return _json(
+            service.set_paragraph_style(
+                document_id,
+                anchor,
+                named_style,
+                overrides=overrides,
+                clear_direct=clear_direct,
+                dry_run=dry_run,
+                verify=verify,
+                expected_revision_id=expected_revision_id,
+            )
+        )
+    except Exception as exc:
+        return _fail(exc)
+
+
+@mcp.tool()
+def gdocs_clear_formatting(
+    document_id: str,
+    scope: Union[str, Dict[str, Any]] = "document",
+    dry_run: bool = False,
+    verify: bool = True,
+    expected_revision_id: Optional[str] = None,
+) -> str:
+    """Reset a scope to NORMAL_TEXT and clear direct character formatting."""
+    try:
+        return _json(
+            service.clear_formatting(
+                document_id,
+                scope=scope,
+                dry_run=dry_run,
+                verify=verify,
+                expected_revision_id=expected_revision_id,
+            )
+        )
+    except Exception as exc:
+        return _fail(exc)
+
+
+@mcp.tool()
+def gdocs_rules_get(document_id: str = "") -> str:
+    """Read docs-rules.json from the document workspace."""
+    try:
+        doc_id = _workspace_doc_id(document_id)
+        return _json(
+            {
+                "document_id": doc_id,
+                "workspace": workspace.workspace_path(doc_id),
+                "rules": workspace.load_rules(doc_id),
+            }
+        )
+    except Exception as exc:
+        return _fail(exc)
+
+
+@mcp.tool()
+def gdocs_rules_save(rules: Dict[str, Any], document_id: str = "") -> str:
+    """Save docs-rules.json for the document workspace and mark it configured."""
+    try:
+        doc_id = _workspace_doc_id(document_id)
+        workspace.ensure_workspace(doc_id)
+        saved = workspace.save_rules(doc_id, rules)
+        return _json({"ok": True, "document_id": doc_id, "rules": saved})
     except Exception as exc:
         return _fail(exc)
 

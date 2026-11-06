@@ -4,11 +4,11 @@ from __future__ import annotations
 import html
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from . import google_auth, keyrouter, ops, state, terminal
+from . import google_auth, keyrouter, ops, state, terminal, workspace
 
 API_VERSION = 1
 router = APIRouter()
@@ -55,6 +55,59 @@ class FormatIn(BaseModel):
     style: Dict[str, Any]
     expected_revision_id: Optional[str] = None
     dry_run: bool = False
+    verify: bool = True
+
+
+class StyleIn(BaseModel):
+    scope: Any = "document"
+    named_style: Optional[str] = None
+    rules: Optional[Dict[str, Any]] = None
+    clear_direct: bool = True
+    dry_run: bool = False
+    verify: bool = True
+    expected_revision_id: Optional[str] = None
+
+
+class ApplyRulesIn(BaseModel):
+    rules: Optional[Dict[str, Any]] = None
+    scope: Any = "document"
+    dry_run: bool = False
+    verify: bool = True
+    expected_revision_id: Optional[str] = None
+
+
+class ParagraphStyleIn(BaseModel):
+    anchor: Any
+    named_style: str
+    overrides: Optional[Dict[str, Any]] = None
+    clear_direct: bool = True
+    dry_run: bool = False
+    verify: bool = True
+    expected_revision_id: Optional[str] = None
+
+
+class ClearFormattingIn(BaseModel):
+    scope: Any = "document"
+    dry_run: bool = False
+    verify: bool = True
+    expected_revision_id: Optional[str] = None
+
+
+class WorkspaceInitIn(BaseModel):
+    title: str = ""
+
+
+class RulesIn(BaseModel):
+    rules: Dict[str, Any]
+
+
+class DirIn(BaseModel):
+    path: str
+
+
+class FileIn(BaseModel):
+    path: str
+    content: str
 
 
 class DeleteIn(BaseModel):
@@ -288,6 +341,63 @@ def format_range(document_id: str, body: FormatIn) -> Dict[str, Any]:
         body.style,
         expected_revision_id=body.expected_revision_id,
         dry_run=body.dry_run,
+        verify=body.verify,
+    )
+
+
+@router.get("/api/docs/{document_id}/audit")
+def audit_document(document_id: str) -> Dict[str, Any]:
+    return service.audit_document(document_id)
+
+
+@router.post("/api/docs/{document_id}/style")
+def apply_style(document_id: str, body: StyleIn) -> Dict[str, Any]:
+    return service.apply_style(
+        document_id,
+        scope=body.scope,
+        named_style=body.named_style,
+        rules=body.rules,
+        clear_direct=body.clear_direct,
+        dry_run=body.dry_run,
+        verify=body.verify,
+        expected_revision_id=body.expected_revision_id,
+    )
+
+
+@router.post("/api/docs/{document_id}/rules")
+def apply_rules(document_id: str, body: ApplyRulesIn) -> Dict[str, Any]:
+    return service.apply_rules(
+        document_id,
+        rules=body.rules,
+        scope=body.scope,
+        dry_run=body.dry_run,
+        verify=body.verify,
+        expected_revision_id=body.expected_revision_id,
+    )
+
+
+@router.post("/api/docs/{document_id}/paragraph-style")
+def paragraph_style(document_id: str, body: ParagraphStyleIn) -> Dict[str, Any]:
+    return service.set_paragraph_style(
+        document_id,
+        body.anchor,
+        body.named_style,
+        overrides=body.overrides,
+        clear_direct=body.clear_direct,
+        dry_run=body.dry_run,
+        verify=body.verify,
+        expected_revision_id=body.expected_revision_id,
+    )
+
+
+@router.post("/api/docs/{document_id}/clear-formatting")
+def clear_formatting(document_id: str, body: ClearFormattingIn) -> Dict[str, Any]:
+    return service.clear_formatting(
+        document_id,
+        scope=body.scope,
+        dry_run=body.dry_run,
+        verify=body.verify,
+        expected_revision_id=body.expected_revision_id,
     )
 
 
@@ -315,6 +425,74 @@ def batch_update(document_id: str, body: BatchIn) -> Dict[str, Any]:
 @router.post("/api/docs/{document_id}/export")
 def export_document(document_id: str, body: ExportIn) -> Dict[str, Any]:
     return service.export_document(document_id, fmt=body.format)
+
+
+# --------------------------------------------------------------- workspace
+
+
+def _workspace_payload(document_id: str) -> Dict[str, Any]:
+    return {
+        "doc_id": document_id,
+        "initialized": workspace.initialized(document_id),
+        "path": workspace.workspace_path(document_id),
+        "meta": workspace.load_meta(document_id),
+        "rules": workspace.load_rules(document_id),
+        "attached_dirs": workspace.attached_dirs(document_id),
+        "files": workspace.list_files(document_id),
+        "mcp_config": workspace.mcp_config(document_id),
+        "sessions": workspace.load_sessions(document_id),
+    }
+
+
+@router.get("/api/workspace/{document_id}")
+def get_workspace(document_id: str) -> Dict[str, Any]:
+    return _workspace_payload(document_id)
+
+
+@router.post("/api/workspace/{document_id}/init")
+def init_workspace(document_id: str, body: WorkspaceInitIn) -> Dict[str, Any]:
+    workspace.ensure_workspace(document_id, title=body.title)
+    return _workspace_payload(document_id)
+
+
+@router.put("/api/workspace/{document_id}/rules")
+def save_workspace_rules(document_id: str, body: RulesIn) -> Dict[str, Any]:
+    try:
+        workspace.save_rules(document_id, body.rules)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _workspace_payload(document_id)
+
+
+@router.post("/api/workspace/{document_id}/dirs")
+def add_workspace_dir(document_id: str, body: DirIn) -> Dict[str, Any]:
+    workspace.ensure_workspace(document_id)
+    workspace.add_attached_dir(document_id, body.path)
+    return _workspace_payload(document_id)
+
+
+@router.delete("/api/workspace/{document_id}/dirs")
+def remove_workspace_dir(document_id: str, path: str) -> Dict[str, Any]:
+    workspace.remove_attached_dir(document_id, path)
+    return _workspace_payload(document_id)
+
+
+@router.get("/api/workspace/{document_id}/file")
+def read_workspace_file(document_id: str, path: str) -> Dict[str, Any]:
+    try:
+        return workspace.read_file(document_id, path)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=f"{exc} was not found") from exc
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.put("/api/workspace/{document_id}/file")
+def write_workspace_file(document_id: str, body: FileIn) -> Dict[str, Any]:
+    try:
+        return workspace.write_file(document_id, body.path, body.content)
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 # --------------------------------------------------------------- terminal

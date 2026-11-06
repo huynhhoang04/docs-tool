@@ -44,7 +44,7 @@ def mcp_config() -> Dict[str, Any]:
     data = str(state.state_dir())
     return {
         "mcpServers": {
-            "google-docs": {
+            "gdocs-bridge": {
                 "command": sys.executable,
                 "args": ["-m", "docs_tool.mcp"],
                 "env": {
@@ -91,7 +91,7 @@ def command_spec(command: str, auto_approve: bool = False) -> Dict[str, Any]:
     write_mcp_config()
     argv = [binary, "--mcp-config", str(mcp_config_path()), "--append-system-prompt", DOCS_PROMPT]
     if auto_approve:
-        argv.extend(["--allowedTools", "mcp__google-docs__*"])
+        argv.extend(["--allowedTools", "mcp__gdocs-bridge__*"])
     return {"argv": argv, "command": "claude", "fallback": False, "message": ""}
 
 

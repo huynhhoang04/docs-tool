@@ -12,8 +12,8 @@ def fake_google(monkeypatch):
     def get_document(document_id):
         return holder["doc"]
 
-    def batch_update(document_id, requests):
-        holder["batches"].append({"document_id": document_id, "requests": requests})
+    def batch_update(document_id, requests, **kwargs):
+        holder["batches"].append({"document_id": document_id, "requests": requests, "kwargs": kwargs})
         return {}
 
     monkeypatch.setattr(gdocs, "get_document", get_document)
@@ -119,7 +119,7 @@ def test_table_fill_is_back_to_front(monkeypatch):
     monkeypatch.setattr(
         gdocs,
         "batch_update",
-        lambda document_id, requests: holder["batches"].append(requests) or {},
+        lambda document_id, requests, **kwargs: holder["batches"].append(requests) or {},
     )
 
     service = ops.DocsOps()

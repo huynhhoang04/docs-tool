@@ -6,7 +6,7 @@ import json
 import sys
 from typing import Any, Dict, Optional
 
-from . import google_auth, ops, state
+from . import google_auth, ops, state, workspace
 
 service = ops.ops
 
@@ -150,6 +150,28 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("auth-status", help="show Google connection status")
     sub.add_parser("status", help="show tool status")
+
+    audit_cmd = sub.add_parser("audit", help="format audit (fake headings, direct formatting)")
+    audit_cmd.add_argument("document_id")
+
+    rules_cmd = sub.add_parser("rules", help="read or save docs-rules.json")
+    rules_cmd.add_argument("document_id")
+    rules_cmd.add_argument("--file", default="", help="save rules from this JSON file")
+
+    style_cmd = sub.add_parser("apply-style", help="re-apply a named style and clear direct formatting")
+    style_cmd.add_argument("document_id")
+    style_cmd.add_argument("--named-style", default=None)
+    style_cmd.add_argument("--scope", default="document")
+    style_cmd.add_argument("--start", type=int)
+    style_cmd.add_argument("--end", type=int)
+    style_cmd.add_argument("--dry-run", action="store_true")
+    style_cmd.add_argument("--no-clear", action="store_true")
+
+    apply_rules_cmd = sub.add_parser("apply-rules", help="apply docs-rules.json or a template to the document")
+    apply_rules_cmd.add_argument("document_id")
+    apply_rules_cmd.add_argument("--file", default="", help="rules JSON file (default: workspace rules)")
+    apply_rules_cmd.add_argument("--dry-run", action="store_true")
+    apply_rules_cmd.add_argument("--no-verify", action="store_true")
     return parser
 
 
@@ -231,6 +253,40 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         return service.export_document(args.document_id, fmt=args.format)
     if args.command == "auth-status":
         return google_auth.status()
+    if args.command == "audit":
+        return service.audit_document(args.document_id)
+    if args.command == "rules":
+        if args.file:
+            with open(args.file, "r", encoding="utf-8") as handle:
+                payload = json.load(handle)
+            return {"ok": True, "rules": workspace.save_rules(args.document_id, payload)}
+        return {
+            "document_id": args.document_id,
+            "workspace": workspace.workspace_path(args.document_id),
+            "rules": workspace.load_rules(args.document_id),
+        }
+    if args.command == "apply-style":
+        scope = args.scope
+        if args.start is not None or args.end is not None:
+            scope = {"start": args.start or 1, "end": args.end}
+        return service.apply_style(
+            args.document_id,
+            scope=scope,
+            named_style=args.named_style,
+            clear_direct=not args.no_clear,
+            dry_run=args.dry_run,
+        )
+    if args.command == "apply-rules":
+        rules = None
+        if args.file:
+            with open(args.file, "r", encoding="utf-8") as handle:
+                rules = json.load(handle)
+        return service.apply_rules(
+            args.document_id,
+            rules=rules,
+            dry_run=args.dry_run,
+            verify=not args.no_verify,
+        )
     if args.command == "status":
         return {
             "api_version": 1,

@@ -46,7 +46,20 @@ def test_stdio_server_lists_the_docs_tools(tmp_path):
     listing = next((item for item in responses if item.get("id") == 2), None)
     assert listing is not None, completed.stderr
     names = {tool["name"] for tool in listing["result"]["tools"]}
-    assert {"gdocs_list", "gdocs_get", "gdocs_append", "gdocs_insert", "gdocs_batch"} <= names
+    assert {
+        "gdocs_list",
+        "gdocs_get",
+        "gdocs_append",
+        "gdocs_insert",
+        "gdocs_batch",
+        "gdocs_audit",
+        "gdocs_apply_style",
+        "gdocs_apply_rules",
+        "gdocs_set_paragraph_style",
+        "gdocs_clear_formatting",
+        "gdocs_rules_get",
+        "gdocs_rules_save",
+    } <= names
 
 
 def test_stdio_call_without_google_returns_actionable_error(tmp_path):

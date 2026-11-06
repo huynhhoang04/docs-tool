@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import anchors, doc_model, gdocs, gdrive, render_in, render_out, state
+from . import anchors, audit, doc_model, gdocs, gdrive, render_in, render_out, state
 
 MAX_READ_CHARS = 200_000
 
@@ -57,7 +57,15 @@ class DocsOps:
             base.update({"outline": render_out.to_outline(doc)})
             return base
         if fmt == "json":
-            base.update(render_out.to_payload(doc))
+            payload = render_out.to_payload(doc)
+            if start is not None or end is not None:
+                payload["blocks"] = [
+                    block
+                    for block in payload.get("blocks", [])
+                    if (start is None or block.get("end", 0) > start)
+                    and (end is None or block.get("start", 0) < end)
+                ]
+            base.update(payload)
             return base
         if fmt not in ("markdown", "md"):
             raise OpsError("format must be 'markdown', 'outline' or 'json'.")
@@ -97,6 +105,15 @@ class DocsOps:
             )
         return doc
 
+    def _write(self, document_id: str, requests: List[Dict[str, Any]], revision: str) -> None:
+        try:
+            gdocs.batch_update(document_id, requests, required_revision_id=revision or None)
+        except gdocs.RevisionMismatch as exc:
+            raise RevisionConflict(str(exc)) from exc
+
+    def _revision_after(self, document_id: str) -> str:
+        return doc_model.revision_of(gdocs.get_document(document_id))
+
     def create_document(self, title: str, markdown: str = "", folder_id: str = "") -> Dict[str, Any]:
         if not title.strip():
             raise OpsError("title is required")
@@ -111,6 +128,11 @@ class DocsOps:
         if markdown.strip():
             written = self.append_markdown(document_id, markdown)
             result.update({"revision_id": written.get("revision_id", ""), "applied": written.get("applied", [])})
+        elif document_id:
+            try:
+                result["revision_id"] = doc_model.revision_of(gdocs.get_document(document_id))
+            except Exception:
+                pass
         return result
 
     def append_markdown(
@@ -170,6 +192,7 @@ class DocsOps:
 
         with self._lock(document_id):
             doc = self._prepare(document_id, expected_revision_id)
+            revision = doc_model.revision_of(doc)
             resolved = anchors.resolve(doc, anchor)
             insert_start = resolved.get("index")
             at_end = resolved["mode"] == "end"
@@ -178,7 +201,7 @@ class DocsOps:
             if dry_run:
                 return self._dry_run(doc, blocks, resolved)
 
-            applied = self._apply_blocks(document_id, blocks, resolved)
+            applied = self._apply_blocks(document_id, blocks, resolved, revision)
             after = gdocs.get_document(document_id)
             result: Dict[str, Any] = {
                 "ok": True,
@@ -235,6 +258,7 @@ class DocsOps:
         document_id: str,
         blocks: List[Dict[str, Any]],
         resolved: Dict[str, Any],
+        revision: str,
     ) -> List[Dict[str, Any]]:
         base: Any = resolved.get("index")
         at_end = resolved["mode"] == "end"
@@ -246,27 +270,31 @@ class DocsOps:
                 if not text:
                     continue
                 if at_end:
-                    gdocs.batch_update(document_id, [render_in.append_request(text)])
+                    self._write(document_id, [render_in.append_request(text)], revision)
                     after = gdocs.get_document(document_id)
+                    revision = doc_model.revision_of(after)
                     count = text.count("\n")
                     paragraphs = doc_model.paragraphs(after)
                     tail = paragraphs[-count:] if count else []
                     base = tail[0]["start"] if tail else doc_model.doc_end_index(after) - 1
                     style, ranges = render_in.style_requests(base, segment["blocks"])
                     if style:
-                        gdocs.batch_update(document_id, style)
+                        self._write(document_id, style, revision)
+                        revision = self._revision_after(document_id)
                     applied.extend(ranges)
                     base += doc_model.u16len(text)
                 else:
                     requests = [render_in.insert_request(base, text)]
                     style, ranges = render_in.style_requests(base, segment["blocks"])
                     requests.extend(style)
-                    gdocs.batch_update(document_id, requests)
+                    self._write(document_id, requests, revision)
+                    revision = self._revision_after(document_id)
                     applied.extend(ranges)
                     base += doc_model.u16len(text)
             else:
                 table = segment["block"]
-                table_range = self._apply_table(document_id, table, base, at_end)
+                table_range = self._apply_table(document_id, table, base, at_end, revision)
+                revision = table_range["revision"]
                 at_end = False
                 base = table_range["end"]
                 applied.append(
@@ -287,18 +315,21 @@ class DocsOps:
         table: Dict[str, Any],
         base: Any,
         at_end: bool,
-    ) -> Dict[str, int]:
+        revision: str,
+    ) -> Dict[str, Any]:
         rows = table.get("rows", [])
         columns = max((len(row) for row in rows), default=0)
         if not rows or not columns:
             raise OpsError("empty table")
         location = {"endOfSegmentLocation": {}} if at_end else {"index": base}
-        gdocs.batch_update(
+        self._write(
             document_id,
             [{"insertTable": {"rows": len(rows), "columns": columns, "location": location}}],
+            revision,
         )
 
         after = gdocs.get_document(document_id)
+        revision = doc_model.revision_of(after)
         table_block = self._locate_table(after, None if at_end else base)
         if table_block is None:
             raise OpsError("The table was inserted but could not be located in the document.")
@@ -315,12 +346,14 @@ class DocsOps:
 
         requests, _filled = render_in.table_requests(table_block["start"], rows, cell_ranges)
         if requests:
-            gdocs.batch_update(document_id, requests)
+            self._write(document_id, requests, revision)
+            revision = self._revision_after(document_id)
 
         final = gdocs.get_document(document_id)
+        revision = doc_model.revision_of(final)
         updated = self._locate_table(final, table_block["start"])
         end = updated["end"] if updated else doc_model.doc_end_index(final) - 1
-        return {"start": table_block["start"], "end": end}
+        return {"start": table_block["start"], "end": end, "revision": revision}
 
     def _locate_table(self, doc: Dict[str, Any], start: Optional[int]) -> Optional[Dict[str, Any]]:
         tables = [block for block in doc_model.flatten_blocks(doc) if block["kind"] == "table"]
@@ -432,7 +465,7 @@ class DocsOps:
                     "requests": requests,
                 }
 
-            gdocs.batch_update(document_id, requests)
+            self._write(document_id, requests, doc_model.revision_of(doc))
             after = gdocs.get_document(document_id)
             rendered = render_out.to_markdown(after)
             result = {
@@ -458,6 +491,7 @@ class DocsOps:
         style: Dict[str, Any],
         expected_revision_id: Optional[str] = None,
         dry_run: bool = False,
+        verify: bool = True,
     ) -> Dict[str, Any]:
         if not style:
             raise OpsError("style is required")
@@ -467,18 +501,10 @@ class DocsOps:
             if not (1 <= start < end <= body_end - 1):
                 raise OpsError(f"range {start}..{end} is outside the editable body (1..{body_end - 1}).")
 
+            reset = bool(style.get("reset") or style.get("clear_direct") or style.get("clear_formatting"))
+            target_named = self._normalize_named_style(style["heading"]) if style.get("heading") else None
             requests: List[Dict[str, Any]] = []
-            text_style, text_fields = self._format_text_style(style)
-            if text_style:
-                requests.append(
-                    {
-                        "updateTextStyle": {
-                            "range": {"startIndex": start, "endIndex": end},
-                            "textStyle": text_style,
-                            "fields": text_fields,
-                        }
-                    }
-                )
+
             paragraph_style, paragraph_fields = self._format_paragraph_style(style)
             if paragraph_style:
                 requests.append(
@@ -487,6 +513,28 @@ class DocsOps:
                             "range": {"startIndex": start, "endIndex": end},
                             "paragraphStyle": paragraph_style,
                             "fields": paragraph_fields,
+                        }
+                    }
+                )
+
+            text_style, text_fields = self._format_text_style(style)
+            if reset:
+                requests.append(
+                    {
+                        "updateTextStyle": {
+                            "range": {"startIndex": start, "endIndex": end},
+                            "textStyle": text_style,
+                            "fields": "*",
+                        }
+                    }
+                )
+            elif text_style:
+                requests.append(
+                    {
+                        "updateTextStyle": {
+                            "range": {"startIndex": start, "endIndex": end},
+                            "textStyle": text_style,
+                            "fields": text_fields,
                         }
                     }
                 )
@@ -500,14 +548,44 @@ class DocsOps:
                     "requests": requests,
                     "revision_id": doc_model.revision_of(doc),
                 }
-            gdocs.batch_update(document_id, requests)
+
+            self._write(document_id, requests, doc_model.revision_of(doc))
             after = gdocs.get_document(document_id)
-            return {
+            result: Dict[str, Any] = {
                 "ok": True,
                 "document_id": after.get("documentId", document_id),
                 "revision_id": doc_model.revision_of(after),
                 "range": {"start": start, "end": end},
+                "warnings": [],
             }
+            if verify:
+                target = audit.overrides(style) if not reset or text_style else {}
+                warnings: List[str] = []
+                for paragraph in doc_model.paragraphs(after):
+                    if paragraph["end"] <= start or paragraph["start"] >= end:
+                        continue
+                    named = target_named or paragraph.get("named_style", "NORMAL_TEXT")
+                    warnings.extend(audit.verify_paragraph(paragraph, named, target))
+                result["warnings"] = warnings
+                result["needs_review"] = bool(warnings)
+            return result
+
+    @staticmethod
+    def _normalize_named_style(value: Any) -> str:
+        text = str(value).strip().upper().replace("-", "_").replace(" ", "_")
+        aliases = {"NORMAL": "NORMAL_TEXT", "BODY": "NORMAL_TEXT", "PARAGRAPH": "NORMAL_TEXT", "NORMAL_TEXT": "NORMAL_TEXT"}
+        text = aliases.get(text, text)
+        if text in ("NORMAL_TEXT", "TITLE", "SUBTITLE"):
+            return text
+        if text.startswith("HEADING_"):
+            number = text[len("HEADING_"):]
+            if number in ("1", "2", "3", "4", "5", "6"):
+                return text
+        if text in ("1", "2", "3", "4", "5", "6"):
+            return f"HEADING_{text}"
+        raise OpsError(
+            "heading must be NORMAL_TEXT, TITLE, SUBTITLE, HEADING_1..HEADING_6 or 1..6"
+        )
 
     def _format_text_style(self, style: Dict[str, Any]) -> tuple[Dict[str, Any], str]:
         value: Dict[str, Any] = {}
@@ -519,17 +597,21 @@ class DocsOps:
         if style.get("font"):
             value["weightedFontFamily"] = {"fontFamily": str(style["font"])}
             fields.append("weightedFontFamily")
-        if style.get("size"):
+        if style.get("size") is not None:
             try:
                 value["fontSize"] = {"magnitude": float(style["size"]), "unit": "PT"}
                 fields.append("fontSize")
             except (TypeError, ValueError):
                 raise OpsError("size must be a number (points)") from None
-        for key, field in (("foreground", "foregroundColor"), ("background", "backgroundColor")):
-            rgb = style.get(key)
-            if isinstance(rgb, (list, tuple)) and len(rgb) == 3:
-                value[field] = {"color": {"rgbColor": {"red": float(rgb[0]), "green": float(rgb[1]), "blue": float(rgb[2])}}}
-                fields.append(field)
+        for key, field in (("foreground", "foregroundColor"), ("color", "foregroundColor"), ("background", "backgroundColor")):
+            if key == "foreground" and style.get("foreground") is None:
+                continue
+            if key in style and style.get(key) is not None:
+                converted = audit.color_value(style[key])
+                if converted:
+                    value[field] = converted
+                    if field not in fields:
+                        fields.append(field)
         if style.get("link"):
             value["link"] = {"url": str(style["link"])}
             fields.append("link")
@@ -539,10 +621,7 @@ class DocsOps:
         value: Dict[str, Any] = {}
         fields: List[str] = []
         if style.get("heading"):
-            heading = str(style["heading"]).upper()
-            if not heading.startswith("HEADING_"):
-                heading = f"HEADING_{heading}"
-            value["namedStyleType"] = heading
+            value["namedStyleType"] = self._normalize_named_style(style["heading"])
             fields.append("namedStyleType")
         if style.get("alignment"):
             alignment = str(style["alignment"]).upper()
@@ -550,7 +629,363 @@ class DocsOps:
                 raise OpsError("alignment must be START, CENTER, END or JUSTIFIED")
             value["alignment"] = alignment
             fields.append("alignment")
+        if style.get("line_spacing") is not None:
+            try:
+                value["lineSpacing"] = int(round(float(style["line_spacing"]) * 100))
+                fields.append("lineSpacing")
+            except (TypeError, ValueError):
+                raise OpsError("line_spacing must be a number (1.5 = 150%)") from None
+        for key, field in (
+            ("space_before", "spaceAbove"),
+            ("space_after", "spaceBelow"),
+            ("first_line_indent", "indentFirstLine"),
+            ("indent_start", "indentStart"),
+        ):
+            if style.get(key) is not None:
+                try:
+                    value[field] = {"magnitude": float(style[key]), "unit": "PT"}
+                    fields.append(field)
+                except (TypeError, ValueError):
+                    raise OpsError(f"{key} must be a number (points)") from None
         return value, ",".join(fields)
+
+    # -------------------------------------------------------- format engine
+
+    def audit_document(self, document_id: str) -> Dict[str, Any]:
+        return audit.audit(gdocs.get_document(document_id))
+
+    def _scope_paragraphs(self, doc: Dict[str, Any], scope: Any) -> List[Dict[str, Any]]:
+        paragraphs = doc_model.paragraphs(doc)
+        if scope is None or scope == "document":
+            return paragraphs
+        if not isinstance(scope, dict):
+            raise OpsError("scope must be 'document' or an object")
+
+        if scope.get("scope") == "document":
+            return paragraphs
+
+        if "anchor_from" in scope or "anchor_to" in scope:
+            resolved_from = anchors.resolve(doc, scope.get("anchor_from", "start"))
+            resolved_to = anchors.resolve(doc, scope.get("anchor_to", "end"))
+            start = 1 if resolved_from["mode"] == "end" else int(resolved_from.get("index") or 1)
+            end = doc_model.doc_end_index(doc) if resolved_to["mode"] == "end" else int(resolved_to.get("index") or 1)
+            if end < start:
+                start, end = end, start
+            selected = [item for item in paragraphs if item["end"] > start and item["start"] < end]
+            if not selected:
+                raise OpsError("No paragraphs in that anchor range.")
+            return selected
+
+        if "start" in scope or "end" in scope:
+            start = int(scope.get("start", 1))
+            end = int(scope.get("end", doc_model.doc_end_index(doc)))
+            if end <= start:
+                raise OpsError("scope end must be greater than start")
+            selected = [item for item in paragraphs if item["end"] > start and item["start"] < end]
+            if not selected:
+                raise OpsError("No paragraphs in that range.")
+            return selected
+
+        anchor = scope.get("anchor", scope)
+        resolved = anchors.resolve(doc, anchor)
+        index = doc_model.doc_end_index(doc) - 1 if resolved["mode"] == "end" else int(resolved.get("index") or 1)
+        selected = [item for item in paragraphs if item["start"] <= index < item["end"]]
+        if not selected:
+            selected = [item for item in paragraphs if item["start"] >= index][:1]
+        if not selected:
+            raise OpsError("No paragraph found at that anchor.")
+        return selected
+
+    def _paragraph_requests(
+        self,
+        paragraph: Dict[str, Any],
+        target_named: str,
+        target_style: Dict[str, Any],
+        paragraph_style: Dict[str, Any],
+        paragraph_fields: str,
+        clear_direct: bool,
+    ) -> List[Dict[str, Any]]:
+        start = paragraph["start"]
+        end = paragraph["end"]
+        requests: List[Dict[str, Any]] = []
+        if paragraph_style:
+            requests.append(
+                {
+                    "updateParagraphStyle": {
+                        "range": {"startIndex": start, "endIndex": end},
+                        "paragraphStyle": paragraph_style,
+                        "fields": paragraph_fields,
+                    }
+                }
+            )
+
+        api_style = audit.docs_text_style(target_style)
+        if clear_direct:
+            requests.append(
+                {
+                    "updateTextStyle": {
+                        "range": {"startIndex": start, "endIndex": end},
+                        "textStyle": api_style,
+                        "fields": "*",
+                    }
+                }
+            )
+            for span in paragraph.get("spans", []):
+                if not span.get("text"):
+                    continue
+                extra: Dict[str, Any] = {}
+                fields: List[str] = []
+                if span.get("link"):
+                    extra["link"] = {"url": span["link"]}
+                    fields.append("link")
+                font = span.get("font")
+                if font and str(font).lower() in render_out.MONO_FONTS:
+                    extra["weightedFontFamily"] = {"fontFamily": str(font)}
+                    fields.append("weightedFontFamily")
+                    background = audit.color_value(span.get("background"))
+                    if background:
+                        extra["backgroundColor"] = background
+                        fields.append("backgroundColor")
+                if fields:
+                    requests.append(
+                        {
+                            "updateTextStyle": {
+                                "range": {
+                                    "startIndex": span.get("start", start),
+                                    "endIndex": span.get("end", end),
+                                },
+                                "textStyle": extra,
+                                "fields": ",".join(fields),
+                            }
+                        }
+                    )
+        elif api_style:
+            fields = [key for key in api_style.keys()]
+            requests.append(
+                {
+                    "updateTextStyle": {
+                        "range": {"startIndex": start, "endIndex": end},
+                        "textStyle": api_style,
+                        "fields": ",".join(fields),
+                    }
+                }
+            )
+        return requests
+
+    def apply_style(
+        self,
+        document_id: str,
+        scope: Any = "document",
+        named_style: Optional[str] = None,
+        rules: Optional[Dict[str, Any]] = None,
+        template: Optional[Dict[str, Any]] = None,
+        clear_direct: bool = True,
+        dry_run: bool = False,
+        verify: bool = True,
+        expected_revision_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        with self._lock(document_id):
+            doc = self._prepare(document_id, expected_revision_id)
+            revision = doc_model.revision_of(doc)
+            paragraphs = self._scope_paragraphs(doc, scope)
+            if not paragraphs:
+                raise OpsError("No paragraphs matched that scope.")
+
+            targets: List[Dict[str, Any]] = []
+            for paragraph in paragraphs:
+                target_named = self._normalize_named_style(named_style) if named_style else paragraph.get("named_style", "NORMAL_TEXT")
+                target_style = audit.style_for(doc, target_named, rules, template)
+                paragraph_style, paragraph_fields = audit.paragraph_style_for(target_named, rules, template)
+                targets.append(
+                    {
+                        "paragraph": paragraph,
+                        "named": target_named,
+                        "style": target_style,
+                        "paragraph_style": paragraph_style,
+                        "paragraph_fields": paragraph_fields,
+                    }
+                )
+
+            if dry_run:
+                requests: List[Dict[str, Any]] = []
+                document_request = audit.document_style_request(template) if template else None
+                if document_request:
+                    requests.append(document_request)
+                for target in targets:
+                    requests.extend(
+                        self._paragraph_requests(
+                            target["paragraph"],
+                            target["named"],
+                            target["style"],
+                            target["paragraph_style"],
+                            target["paragraph_fields"],
+                            clear_direct,
+                        )
+                    )
+                return {
+                    "ok": True,
+                    "dry_run": True,
+                    "revision_id": revision,
+                    "paragraph_count": len(targets),
+                    "request_count": len(requests),
+                    "preview": [
+                        {
+                            "index": target["paragraph"]["start"],
+                            "named_style": target["named"],
+                            "text": "".join(span.get("text", "") for span in target["paragraph"].get("spans", [])).strip()[:80],
+                        }
+                        for target in targets[:20]
+                    ],
+                    "requests": requests[:20],
+                }
+
+            document_request = audit.document_style_request(template) if template else None
+            batches = 0
+            chunk_size = 60
+            for offset in range(0, len(targets), chunk_size):
+                chunk = targets[offset:offset + chunk_size]
+                requests: List[Dict[str, Any]] = []
+                if offset == 0 and document_request:
+                    requests.append(document_request)
+                for target in chunk:
+                    requests.extend(
+                        self._paragraph_requests(
+                            target["paragraph"],
+                            target["named"],
+                            target["style"],
+                            target["paragraph_style"],
+                            target["paragraph_fields"],
+                            clear_direct,
+                        )
+                    )
+                self._write(document_id, requests, revision)
+                revision = self._revision_after(document_id)
+                batches += 1
+
+            after = gdocs.get_document(document_id)
+            revision = doc_model.revision_of(after)
+            warnings: List[str] = []
+            if verify:
+                index_map = {paragraph["start"]: paragraph for paragraph in doc_model.paragraphs(after)}
+                for target in targets:
+                    current = index_map.get(target["paragraph"]["start"])
+                    if current is None:
+                        warnings.append(f"paragraph at {target['paragraph']['start']} disappeared after styling")
+                        continue
+                    issues = audit.verify_paragraph(current, target["named"], target["style"])
+                    if issues:
+                        preview = "".join(span.get("text", "") for span in target["paragraph"].get("spans", [])).strip()[:50]
+                        warnings.append(f"{preview!r} [{target['named']}]: " + "; ".join(issues))
+
+            return {
+                "ok": True,
+                "document_id": after.get("documentId", document_id),
+                "revision_id": revision,
+                "paragraph_count": len(targets),
+                "batches": batches,
+                "warnings": warnings,
+                "needs_review": bool(warnings),
+                "applied": [
+                    {
+                        "index": target["paragraph"]["start"],
+                        "end_index": target["paragraph"]["end"],
+                        "named_style": target["named"],
+                        "text": "".join(span.get("text", "") for span in target["paragraph"].get("spans", [])).strip()[:80],
+                    }
+                    for target in targets
+                ],
+            }
+
+    def apply_rules(
+        self,
+        document_id: str,
+        rules: Optional[Dict[str, Any]] = None,
+        scope: Any = "document",
+        dry_run: bool = False,
+        verify: bool = True,
+        expected_revision_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        if rules is None:
+            try:
+                from . import workspace
+
+                rules = workspace.load_rules(document_id)
+            except Exception:
+                rules = {}
+        if not isinstance(rules, dict) or not rules:
+            raise OpsError("No document rules configured. Save docs-rules.json first.")
+
+        template = None
+        if rules.get("mode") == "template" and rules.get("template_document_id"):
+            template_doc = gdocs.get_document(str(rules["template_document_id"]))
+            template = audit.template_spec(template_doc)
+
+        result = self.apply_style(
+            document_id,
+            scope=scope,
+            named_style=None,
+            rules=rules,
+            template=template,
+            clear_direct=True,
+            dry_run=dry_run,
+            verify=verify,
+            expected_revision_id=expected_revision_id,
+        )
+        result["mode"] = rules.get("mode", "blank")
+        if template:
+            result["template_document_id"] = rules.get("template_document_id", "")
+        return result
+
+    def set_paragraph_style(
+        self,
+        document_id: str,
+        anchor: Any,
+        named_style: str,
+        overrides: Optional[Dict[str, Any]] = None,
+        clear_direct: bool = True,
+        dry_run: bool = False,
+        verify: bool = True,
+        expected_revision_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        target = self._normalize_named_style(named_style)
+        rules = None
+        if overrides:
+            if target == "NORMAL_TEXT":
+                rules = {"body": overrides}
+            elif target == "TITLE":
+                rules = {"title": overrides}
+            elif target == "SUBTITLE":
+                rules = {"subtitle": overrides}
+            else:
+                rules = {"headings": {target: overrides}}
+        return self.apply_style(
+            document_id,
+            scope={"anchor": anchor},
+            named_style=target,
+            rules=rules,
+            clear_direct=clear_direct,
+            dry_run=dry_run,
+            verify=verify,
+            expected_revision_id=expected_revision_id,
+        )
+
+    def clear_formatting(
+        self,
+        document_id: str,
+        scope: Any = "document",
+        dry_run: bool = False,
+        verify: bool = True,
+        expected_revision_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        return self.apply_style(
+            document_id,
+            scope=scope,
+            named_style="NORMAL_TEXT",
+            clear_direct=True,
+            dry_run=dry_run,
+            verify=verify,
+            expected_revision_id=expected_revision_id,
+        )
 
     def delete_range(
         self,
@@ -571,7 +1006,7 @@ class DocsOps:
             request = {"deleteContentRange": {"range": {"startIndex": start, "endIndex": end}}}
             if dry_run:
                 return {"ok": True, "dry_run": True, "request": request, "revision_id": doc_model.revision_of(doc)}
-            gdocs.batch_update(document_id, [request])
+            self._write(document_id, [request], doc_model.revision_of(doc))
             after = gdocs.get_document(document_id)
             return {
                 "ok": True,
@@ -593,7 +1028,9 @@ class DocsOps:
             doc = self._prepare(document_id, expected_revision_id)
             if dry_run:
                 return {"ok": True, "dry_run": True, "requests": requests, "revision_id": doc_model.revision_of(doc)}
-            response = gdocs.batch_update(document_id, requests)
+            response = gdocs.batch_update(
+                document_id, requests, required_revision_id=doc_model.revision_of(doc) or None
+            )
             after = gdocs.get_document(document_id)
             return {
                 "ok": True,

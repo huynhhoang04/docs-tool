@@ -5,7 +5,7 @@ from docs_tool import terminal
 
 def test_mcp_config_points_at_the_module():
     config = terminal.mcp_config()
-    server = config["mcpServers"]["google-docs"]
+    server = config["mcpServers"]["gdocs-bridge"]
     assert server["args"] == ["-m", "docs_tool.mcp"]
     assert server["env"]["PYTHONPATH"]
     assert server["env"]["DOCS_TOOL_DATA"]

@@ -1,6 +1,6 @@
 import { drivePreviewUrl, googleDocUrl } from './api'
 
-export default function DocPane({ doc, view, onView, html, loading, revision, onRefresh }) {
+export default function DocPane({ doc, view, onView, html, loading, revision, onRefresh, onAudit }) {
   if (!doc) {
     return (
       <section className="doc-pane">
@@ -33,6 +33,9 @@ export default function DocPane({ doc, view, onView, html, loading, revision, on
               Rendered
             </button>
           </div>
+          <button className="btn ghost small" onClick={onAudit} title="Format audit">
+            Audit
+          </button>
           <button className="btn icon" onClick={onRefresh} title="Refresh">
             ↻
           </button>
