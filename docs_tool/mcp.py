@@ -1,0 +1,252 @@
+"""MCP stdio server: the structured way Claude Code edits Google Docs.
+
+Run `python -m docs_tool.mcp` (the terminal pane wires this up automatically).
+It talks to Google directly through the same core as the HTTP API, so it works
+even when the web UI is closed. Never write to stdout -- that would corrupt
+JSON-RPC; log to stderr only.
+"""
+from __future__ import annotations
+
+import json
+from typing import Any, Dict, List, Optional
+
+from mcp.server.fastmcp import FastMCP
+
+from . import ops
+
+service = ops.ops
+
+mcp = FastMCP(
+    "google-docs",
+    instructions=(
+        "Tools for reading and editing Google Docs. Read with gdocs_outline or gdocs_get before writing. "
+        "Prefer gdocs_append and gdocs_insert with heading/text anchors over raw indexes. "
+        "Every write returns warnings and a revision_id; pass the previous revision_id when you want to "
+        "detect concurrent edits, and re-read after a revision conflict."
+    ),
+)
+
+
+def _json(payload: Dict[str, Any]) -> str:
+    return json.dumps(payload, ensure_ascii=False, indent=2)
+
+
+def _fail(exc: Exception) -> str:
+    return _json({"ok": False, "error": str(exc)})
+
+
+@mcp.tool()
+def gdocs_list(query: str = "", limit: int = 20) -> str:
+    """List Google Docs in the connected account. `query` searches name and full text."""
+    try:
+        return _json(service.list_documents(query=query, limit=limit))
+    except Exception as exc:
+        return _fail(exc)
+
+
+@mcp.tool()
+def gdocs_get(
+    document_id: str,
+    format: str = "markdown",
+    start: Optional[int] = None,
+    end: Optional[int] = None,
+    max_chars: int = 200000,
+) -> str:
+    """Read a document. format: markdown (default), outline (headings with indexes) or json."""
+    try:
+        return _json(
+            service.get_document(document_id, fmt=format, start=start, end=end, max_chars=max_chars)
+        )
+    except Exception as exc:
+        return _fail(exc)
+
+
+@mcp.tool()
+def gdocs_outline(document_id: str) -> str:
+    """Headings with their absolute indexes and levels. Cheap first look before editing."""
+    try:
+        return _json(service.get_outline(document_id))
+    except Exception as exc:
+        return _fail(exc)
+
+
+@mcp.tool()
+def gdocs_create(title: str, markdown: str = "", folder_id: str = "") -> str:
+    """Create a Google Doc and optionally append markdown to it."""
+    try:
+        return _json(service.create_document(title, markdown=markdown, folder_id=folder_id))
+    except Exception as exc:
+        return _fail(exc)
+
+
+@mcp.tool()
+def gdocs_append(
+    document_id: str,
+    markdown: str,
+    expected_revision_id: Optional[str] = None,
+    dry_run: bool = False,
+    verify: bool = True,
+) -> str:
+    """Append markdown at the end of the document. Report style/format warnings back to the user."""
+    try:
+        return _json(
+            service.append_markdown(
+                document_id,
+                markdown,
+                anchor="end",
+                expected_revision_id=expected_revision_id,
+                dry_run=dry_run,
+                verify=verify,
+            )
+        )
+    except Exception as exc:
+        return _fail(exc)
+
+
+@mcp.tool()
+def gdocs_insert(
+    document_id: str,
+    markdown: str,
+    anchor: Dict[str, Any],
+    expected_revision_id: Optional[str] = None,
+    dry_run: bool = False,
+    verify: bool = True,
+) -> str:
+    """Insert markdown at an anchor.
+
+    Anchor examples: {"type":"after_heading","text":"Results"},
+    {"type":"before_heading","text":"Appendix"}, {"type":"after_text","text":"Total"},
+    {"type":"index","index":42}, or the string "end".
+    Add "occurrence": 2 when several paragraphs match.
+    """
+    try:
+        return _json(
+            service.insert_markdown(
+                document_id,
+                markdown,
+                anchor=anchor,
+                expected_revision_id=expected_revision_id,
+                dry_run=dry_run,
+                verify=verify,
+            )
+        )
+    except Exception as exc:
+        return _fail(exc)
+
+
+@mcp.tool()
+def gdocs_replace(
+    document_id: str,
+    find: str,
+    replace: str,
+    all: bool = True,
+    match_case: bool = False,
+    expected_revision_id: Optional[str] = None,
+    dry_run: bool = False,
+) -> str:
+    """Replace plain text. Keeps surrounding formatting; use gdocs_format afterwards for styling."""
+    try:
+        return _json(
+            service.replace_text(
+                document_id,
+                find,
+                replace,
+                replace_all=all,
+                match_case=match_case,
+                expected_revision_id=expected_revision_id,
+                dry_run=dry_run,
+            )
+        )
+    except Exception as exc:
+        return _fail(exc)
+
+
+@mcp.tool()
+def gdocs_format(
+    document_id: str,
+    start: int,
+    end: int,
+    style: Dict[str, Any],
+    expected_revision_id: Optional[str] = None,
+    dry_run: bool = False,
+) -> str:
+    """Style an absolute UTF-16 index range.
+
+    style keys: bold, italic, underline, strikethrough, font, size (points),
+    foreground/background ([r,g,b] 0..1), link, heading ("1".."6" or "HEADING_1"),
+    alignment (START|CENTER|END|JUSTIFIED).
+    """
+    try:
+        return _json(
+            service.format_range(
+                document_id,
+                start,
+                end,
+                style,
+                expected_revision_id=expected_revision_id,
+                dry_run=dry_run,
+            )
+        )
+    except Exception as exc:
+        return _fail(exc)
+
+
+@mcp.tool()
+def gdocs_delete_range(
+    document_id: str,
+    start: int,
+    end: int,
+    expected_revision_id: Optional[str] = None,
+    dry_run: bool = False,
+) -> str:
+    """Delete an absolute range. The document's final newline cannot be removed."""
+    try:
+        return _json(
+            service.delete_range(
+                document_id,
+                start,
+                end,
+                expected_revision_id=expected_revision_id,
+                dry_run=dry_run,
+            )
+        )
+    except Exception as exc:
+        return _fail(exc)
+
+
+@mcp.tool()
+def gdocs_batch(
+    document_id: str,
+    requests: List[Dict[str, Any]],
+    expected_revision_id: Optional[str] = None,
+    dry_run: bool = False,
+) -> str:
+    """Escape hatch: send raw Docs API batchUpdate requests, still guarded by revision."""
+    try:
+        return _json(
+            service.batch_update(
+                document_id,
+                requests,
+                expected_revision_id=expected_revision_id,
+                dry_run=dry_run,
+            )
+        )
+    except Exception as exc:
+        return _fail(exc)
+
+
+@mcp.tool()
+def gdocs_export(document_id: str, format: str = "docx") -> str:
+    """Export to docx, pdf, odt, rtf, txt, html or md into the tool's exports folder."""
+    try:
+        return _json(service.export_document(document_id, fmt=format))
+    except Exception as exc:
+        return _fail(exc)
+
+
+def main() -> None:
+    mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()

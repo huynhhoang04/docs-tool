@@ -1,0 +1,87 @@
+{
+  "documentId": "doc-table",
+  "title": "Table demo",
+  "revisionId": "rev-2",
+  "body": {
+    "startIndex": 1,
+    "endIndex": 30,
+    "content": [
+      {
+        "startIndex": 1,
+        "endIndex": 5,
+        "paragraph": {
+          "elements": [
+            { "startIndex": 1, "endIndex": 5, "textRun": { "content": "Hi\n\n" } }
+          ],
+          "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" }
+        }
+      },
+      {
+        "startIndex": 5,
+        "endIndex": 30,
+        "table": {
+          "rows": 2,
+          "columns": 2,
+          "tableRows": [
+            {
+              "tableCells": [
+                {
+                  "content": [
+                    {
+                      "startIndex": 6,
+                      "endIndex": 8,
+                      "paragraph": {
+                        "elements": [{ "startIndex": 6, "endIndex": 8, "textRun": { "content": "A\n" } }],
+                        "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "content": [
+                    {
+                      "startIndex": 9,
+                      "endIndex": 11,
+                      "paragraph": {
+                        "elements": [{ "startIndex": 9, "endIndex": 11, "textRun": { "content": "B\n" } }],
+                        "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "tableCells": [
+                {
+                  "content": [
+                    {
+                      "startIndex": 12,
+                      "endIndex": 14,
+                      "paragraph": {
+                        "elements": [{ "startIndex": 12, "endIndex": 14, "textRun": { "content": "1\n" } }],
+                        "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "content": [
+                    {
+                      "startIndex": 15,
+                      "endIndex": 17,
+                      "paragraph": {
+                        "elements": [{ "startIndex": 15, "endIndex": 17, "textRun": { "content": "2\n" } }],
+                        "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "documentId": "doc-basic",
+  "title": "Demo Plan",
+  "revisionId": "rev-1",
+  "body": {
+    "startIndex": 1,
+    "endIndex": 62,
+    "content": [
+      {
+        "startIndex": 1,
+        "endIndex": 14,
+        "paragraph": {
+          "elements": [
+            { "startIndex": 1, "endIndex": 14, "textRun": { "content": "Project Plan\n", "textStyle": { "bold": true } } }
+          ],
+          "paragraphStyle": { "namedStyleType": "TITLE" }
+        }
+      },
+      {
+        "startIndex": 14,
+        "endIndex": 23,
+        "paragraph": {
+          "elements": [
+            { "startIndex": 14, "endIndex": 23, "textRun": { "content": "Overview\n" } }
+          ],
+          "paragraphStyle": { "namedStyleType": "HEADING_1" }
+        }
+      },
+      {
+        "startIndex": 23,
+        "endIndex": 38,
+        "paragraph": {
+          "elements": [
+            { "startIndex": 23, "endIndex": 29, "textRun": { "content": "Hello " } },
+            { "startIndex": 29, "endIndex": 34, "textRun": { "content": "world", "textStyle": { "bold": true } } },
+            { "startIndex": 34, "endIndex": 38, "textRun": { "content": " \ud83d\ude00\n" } }
+          ],
+          "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" }
+        }
+      },
+      {
+        "startIndex": 38,
+        "endIndex": 49,
+        "paragraph": {
+          "elements": [
+            { "startIndex": 38, "endIndex": 49, "textRun": { "content": "First item\n" } }
+          ],
+          "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" },
+          "bullet": { "listId": "kix.list1", "nestingLevel": 0 }
+        }
+      },
+      {
+        "startIndex": 49,
+        "endIndex": 61,
+        "paragraph": {
+          "elements": [
+            { "startIndex": 49, "endIndex": 61, "textRun": { "content": "Second item\n" } }
+          ],
+          "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" },
+          "bullet": { "listId": "kix.list1", "nestingLevel": 0 }
+        }
+      },
+      {
+        "startIndex": 61,
+        "endIndex": 62,
+        "paragraph": {
+          "elements": [
+            { "startIndex": 61, "endIndex": 62, "textRun": { "content": "\n" } }
+          ],
+          "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" }
+        }
+      }
+    ]
+  },
+  "lists": {
+    "kix.list1": {
+      "listProperties": {
+        "nestingLevels": [{ "glyphSymbol": "\u25cf" }]
+      }
+    }
+  }
+}

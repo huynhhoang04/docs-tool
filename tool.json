@@ -1,0 +1,18 @@
+{
+  "id": "docs-tool",
+  "name": "Google Docs bridge",
+  "version": "0.1.0",
+  "description": "Read and edit Google Docs from Claude Code, with the document beside the terminal.",
+  "start": ["{python}", "-m", "docs_tool", "--port", "{port}"],
+  "setup": ["{python}", "-m", "pip", "install", "-r", "requirements.txt"],
+  "health": "/health",
+  "default_port": 9110,
+  "env": {
+    "GOOGLE_CLIENT_ID": "tool:google-client-id",
+    "GOOGLE_CLIENT_SECRET": "tool:google-client-secret",
+    "KEY_ROUTER_URL": "keyrouter:url",
+    "KEY_ROUTER_TOOL_TOKEN": "generated:token",
+    "KEY_ROUTER_TOOL_DATA": "tool:data",
+    "TOOL_DIR": "tool:dir"
+  }
+}
