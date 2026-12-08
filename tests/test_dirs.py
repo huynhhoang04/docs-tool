@@ -40,7 +40,8 @@ def test_add_init_and_status(tmp_path):
     settings = json.loads((target / dirs.SETTINGS_REL).read_text(encoding="utf-8"))
     assert settings["enableAllProjectMcpServers"] is True
     assert "mcp__gdocs-bridge__*" in settings["permissions"]["allow"]
-    assert any(rule.startswith("Read(//") and "tools/docs-tool" in rule for rule in settings["permissions"]["deny"])
+    tool_root = dirs.TOOL_DIR.resolve().as_posix().lstrip("/")
+    assert f"Read(//{tool_root}/**)" in settings["permissions"]["deny"]
     assert "gdocs-bridge" in settings["enabledMcpjsonServers"]
 
     assert not (target / "docs-rules.json").exists()
@@ -216,6 +217,7 @@ def test_open_vscode_and_uris_use_expected_commands(tmp_path, monkeypatch):
     assert commands[0] == ["/usr/bin/code", str(target.resolve())]
 
     monkeypatch.setattr(dirs, "detect", lambda force=False: {"helper": {"installed": True}, "extension": {"installed": True}})
+    monkeypatch.setattr(dirs.platform, "system", lambda: "Linux")
     monkeypatch.setattr(dirs.shutil, "which", lambda name: "/usr/bin/xdg-open" if name == "xdg-open" else None)
 
     dirs.open_browser("https://example.com/doc")

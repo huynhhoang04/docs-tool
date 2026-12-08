@@ -10,12 +10,14 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def run_mcp(messages, env):
     payload = "\n".join(json.dumps(message) for message in messages) + "\n"
+    env["PYTHONIOENCODING"] = "utf-8"
     process = subprocess.Popen(
         [sys.executable, "-m", "docs_tool.mcp"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        encoding="utf-8",
         cwd=str(ROOT),
         env=env,
     )
