@@ -39,6 +39,9 @@ def create_app() -> FastAPI:
         candidates = getattr(exc, "candidates", None)
         if candidates:
             content["candidates"] = candidates
+        suggestions = getattr(exc, "suggestions", None)
+        if suggestions:
+            content["suggestions"] = suggestions
         return JSONResponse(status_code=status, content=content)
 
     for error_type in ERROR_TYPES:

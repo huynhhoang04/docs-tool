@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import doc_model, render_out
+from . import doc_map, doc_model, render_out
 
 NAMED_STYLES = (
     "NORMAL_TEXT",
@@ -117,6 +117,13 @@ def color_value(value: Any) -> Optional[Dict[str, Any]]:
             rgb = [round(float(item), 4) for item in value]
         except (TypeError, ValueError):
             return None
+    elif isinstance(value, dict) and value.get("hex"):
+        rgb = hex_to_rgb(str(value["hex"]))
+    elif isinstance(value, dict) and isinstance(value.get("rgb"), (list, tuple)) and len(value["rgb"]) == 3:
+        try:
+            rgb = [round(float(item), 4) for item in value["rgb"]]
+        except (TypeError, ValueError):
+            return None
     else:
         return None
     if not rgb:
@@ -148,6 +155,11 @@ def _span_style(span: Dict[str, Any]) -> Dict[str, Any]:
     if span.get("link"):
         style["link"] = span["link"]
     return style
+
+
+def span_style(span: Dict[str, Any]) -> Dict[str, Any]:
+    """Public direct run style (font/size/color/bold/...) for table and paragraph tools."""
+    return _span_style(span)
 
 
 def _signature(style: Dict[str, Any]) -> Tuple[Any, ...]:
@@ -256,8 +268,9 @@ def audit_paragraph(paragraph: Dict[str, Any], styles: Dict[str, Dict[str, Any]]
 
     body_size = body.get("size")
     biggest = max(sizes) if sizes else None
-    any_bold = any(run.get("bold") for run in runs)
+    any_bold = any(run.get("bold") for run in runs) or bool(definition.get("bold"))
     named_size = _size(definition)
+    is_body_style = named == "NORMAL_TEXT"
 
     body_looks_like_heading = bool(
         named == "NORMAL_TEXT"
@@ -274,7 +287,7 @@ def audit_paragraph(paragraph: Dict[str, Any], styles: Dict[str, Dict[str, Any]]
         and stripped
         and (
             (not any_bold)
-            or (named_size is not None and biggest is not None and biggest < float(named_size) - 1)
+            or (named_size is not None and biggest is not None and biggest < float(named_size) - 0.5)
         )
     )
 
@@ -284,8 +297,8 @@ def audit_paragraph(paragraph: Dict[str, Any], styles: Dict[str, Dict[str, Any]]
         "heading_looks_like_body": heading_looks_like_body,
         "mixed_fonts": len(fonts) > 1,
         "mixed_sizes": len(sizes) > 1,
-        "manual_numbering": bool(NUMBERING.match(stripped)) and not paragraph.get("bullet"),
-        "manual_bullet": bool(MANUAL_BULLET.match(stripped)) and not paragraph.get("bullet"),
+        "manual_numbering": is_body_style and bool(NUMBERING.match(stripped)) and not paragraph.get("bullet"),
+        "manual_bullet": is_body_style and bool(MANUAL_BULLET.match(stripped)) and not paragraph.get("bullet"),
         "direct_formatting": direct,
     }
 
@@ -313,6 +326,13 @@ def audit(doc: Dict[str, Any], paragraphs: Optional[List[Dict[str, Any]]] = None
     blocks = paragraphs if paragraphs is not None else doc_model.paragraphs(doc)
 
     audited = [audit_paragraph(block, styles, body) for block in blocks]
+    map_data = doc_map.build(doc, max_paragraphs=max(1, len(blocks)))
+    for position, item in enumerate(audited):
+        meta = map_data["paragraphs"][position] if position < len(map_data["paragraphs"]) else {}
+        item["id"] = meta.get("id", doc_map.paragraph_id(position + 1))
+        item["section"] = meta.get("section", "")
+        item["line_start"] = meta.get("line_start")
+        item["line_end"] = meta.get("line_end")
     summary = {key: 0 for key in FLAG_KEYS}
     for item in audited:
         for key in FLAG_KEYS:
@@ -338,6 +358,7 @@ def audit(doc: Dict[str, Any], paragraphs: Optional[List[Dict[str, Any]]] = None
         "document_style": document_style(doc),
         "paragraphs": audited,
         "summary": summary,
+        "page_note": doc_map.PAGE_NOTE,
     }
 
 
@@ -408,7 +429,7 @@ def docs_text_style(style: Dict[str, Any]) -> Dict[str, Any]:
     for key in ("bold", "italic", "underline", "strikethrough"):
         if isinstance(style.get(key), bool):
             value[key] = style[key]
-    foreground = color_value(style.get("foreground"))
+    foreground = color_value(style.get("foreground", style.get("color")))
     if foreground:
         value["foregroundColor"] = foreground
     background = color_value(style.get("background"))

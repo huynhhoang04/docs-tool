@@ -1,0 +1,186 @@
+{
+  "documentId": "doc-sections",
+  "title": "BTL Report",
+  "revisionId": "rev-sections-1",
+  "body": {
+    "startIndex": 1,
+    "endIndex": 158,
+    "content": [
+      {
+        "startIndex": 1,
+        "endIndex": 12,
+        "paragraph": {
+          "elements": [
+            { "startIndex": 1, "endIndex": 12, "textRun": { "content": "BTL Report\n", "textStyle": { "bold": true } } }
+          ],
+          "paragraphStyle": { "namedStyleType": "TITLE" }
+        }
+      },
+      {
+        "startIndex": 12,
+        "endIndex": 28,
+        "paragraph": {
+          "elements": [
+            { "startIndex": 12, "endIndex": 28, "textRun": { "content": "1. Introduction\n", "textStyle": { "bold": true } } }
+          ],
+          "paragraphStyle": { "namedStyleType": "HEADING_1" }
+        }
+      },
+      {
+        "startIndex": 28,
+        "endIndex": 58,
+        "paragraph": {
+          "elements": [
+            { "startIndex": 28, "endIndex": 36, "textRun": { "content": "Part I: " } },
+            { "startIndex": 36, "endIndex": 57, "textRun": { "content": "Software Requirements", "textStyle": { "bold": true, "link": { "url": "https://example.com/spec" } } } },
+            { "startIndex": 57, "endIndex": 58, "textRun": { "content": "\n" } }
+          ],
+          "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" }
+        }
+      },
+      {
+        "startIndex": 58,
+        "endIndex": 81,
+        "paragraph": {
+          "elements": [
+            { "startIndex": 58, "endIndex": 81, "textRun": { "content": "Body line one\u000bline two\n" } }
+          ],
+          "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" }
+        }
+      },
+      {
+        "startIndex": 81,
+        "endIndex": 91,
+        "paragraph": {
+          "elements": [
+            { "startIndex": 81, "endIndex": 91, "textRun": { "content": "1.1 Scope\n", "textStyle": { "bold": true } } }
+          ],
+          "paragraphStyle": { "namedStyleType": "HEADING_2" }
+        }
+      },
+      {
+        "startIndex": 91,
+        "endIndex": 102,
+        "paragraph": {
+          "elements": [
+            { "startIndex": 91, "endIndex": 102, "textRun": { "content": "Scope text\n" } }
+          ],
+          "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" }
+        }
+      },
+      {
+        "startIndex": 102,
+        "endIndex": 114,
+        "paragraph": {
+          "elements": [
+            { "startIndex": 102, "endIndex": 114, "textRun": { "content": "2. Analysis\n", "textStyle": { "bold": true } } }
+          ],
+          "paragraphStyle": { "namedStyleType": "HEADING_1" }
+        }
+      },
+      {
+        "startIndex": 114,
+        "endIndex": 123,
+        "paragraph": {
+          "elements": [
+            { "startIndex": 114, "endIndex": 123, "textRun": { "content": "Mục đích\n" } }
+          ],
+          "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" }
+        }
+      },
+      {
+        "startIndex": 123,
+        "endIndex": 135,
+        "paragraph": {
+          "elements": [
+            { "startIndex": 123, "endIndex": 135, "textRun": { "content": "Second part\n" } }
+          ],
+          "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" }
+        }
+      },
+      {
+        "startIndex": 135,
+        "endIndex": 145,
+        "paragraph": {
+          "elements": [
+            { "startIndex": 135, "endIndex": 145, "textRun": { "content": "3. Design\n", "textStyle": { "bold": true } } }
+          ],
+          "paragraphStyle": { "namedStyleType": "HEADING_1" }
+        }
+      },
+      {
+        "startIndex": 145,
+        "endIndex": 157,
+        "paragraph": {
+          "elements": [
+            { "startIndex": 145, "endIndex": 157, "textRun": { "content": "Design body\n" } }
+          ],
+          "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" }
+        }
+      },
+      {
+        "startIndex": 157,
+        "endIndex": 158,
+        "paragraph": {
+          "elements": [
+            { "startIndex": 157, "endIndex": 158, "textRun": { "content": "\n" } }
+          ],
+          "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" }
+        }
+      }
+    ]
+  },
+  "namedStyles": {
+    "styles": [
+      {
+        "namedStyleType": "NORMAL_TEXT",
+        "textStyle": {
+          "weightedFontFamily": { "fontFamily": "Arial" },
+          "fontSize": { "magnitude": 11, "unit": "PT" }
+        },
+        "paragraphStyle": {
+          "alignment": "START",
+          "lineSpacing": 115,
+          "spaceAbove": { "magnitude": 0, "unit": "PT" },
+          "spaceBelow": { "magnitude": 8, "unit": "PT" }
+        }
+      },
+      {
+        "namedStyleType": "TITLE",
+        "textStyle": {
+          "weightedFontFamily": { "fontFamily": "Arial" },
+          "fontSize": { "magnitude": 26, "unit": "PT" },
+          "bold": true
+        },
+        "paragraphStyle": {
+          "alignment": "CENTER",
+          "spaceBelow": { "magnitude": 6, "unit": "PT" }
+        }
+      },
+      {
+        "namedStyleType": "HEADING_1",
+        "textStyle": {
+          "weightedFontFamily": { "fontFamily": "Arial" },
+          "fontSize": { "magnitude": 20, "unit": "PT" },
+          "bold": true
+        },
+        "paragraphStyle": {
+          "spaceAbove": { "magnitude": 20, "unit": "PT" },
+          "spaceBelow": { "magnitude": 6, "unit": "PT" }
+        }
+      },
+      {
+        "namedStyleType": "HEADING_2",
+        "textStyle": {
+          "weightedFontFamily": { "fontFamily": "Arial" },
+          "fontSize": { "magnitude": 16, "unit": "PT" },
+          "bold": true
+        },
+        "paragraphStyle": {
+          "spaceAbove": { "magnitude": 18, "unit": "PT" },
+          "spaceBelow": { "magnitude": 4, "unit": "PT" }
+        }
+      }
+    ]
+  }
+}

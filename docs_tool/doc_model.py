@@ -163,23 +163,57 @@ def _table_block(element: Dict[str, Any], doc: Dict[str, Any]) -> Optional[Dict[
     if not isinstance(table, dict):
         return None
     rows: List[List[List[Dict[str, Any]]]] = []
+    row_meta: List[Dict[str, Any]] = []
+    cell_meta: List[List[Dict[str, Any]]] = []
     table_rows = table.get("tableRows")
     for row in table_rows if isinstance(table_rows, list) else []:
         if not isinstance(row, dict):
             continue
         cells = []
+        meta_row: List[Dict[str, Any]] = []
         for cell in row.get("tableCells") or []:
             if not isinstance(cell, dict):
                 continue
-            cells.append(_blocks_from(cell.get("content"), doc, in_table=True))
+            blocks = _blocks_from(cell.get("content"), doc, in_table=True)
+            style = cell.get("tableCellStyle")
+            style = style if isinstance(style, dict) else {}
+            first = blocks[0] if blocks else None
+            last = blocks[-1] if blocks else None
+            start = cell.get("startIndex")
+            end = cell.get("endIndex")
+            meta_row.append(
+                {
+                    "start": start if isinstance(start, int) else (first["start"] if first else None),
+                    "end": end if isinstance(end, int) else (last["end"] if last else None),
+                    "row_span": style.get("rowSpan") if isinstance(style.get("rowSpan"), int) else 1,
+                    "column_span": style.get("columnSpan") if isinstance(style.get("columnSpan"), int) else 1,
+                    "style": style,
+                }
+            )
+            cells.append(blocks)
         rows.append(cells)
+        cell_meta.append(meta_row)
+        row_style = row.get("tableRowStyle")
+        row_meta.append(
+            {
+                "start": row.get("startIndex") if isinstance(row.get("startIndex"), int) else None,
+                "end": row.get("endIndex") if isinstance(row.get("endIndex"), int) else None,
+                "style": row_style if isinstance(row_style, dict) else {},
+            }
+        )
     start = element.get("startIndex")
     end = element.get("endIndex")
+    table_style = table.get("tableStyle")
+    table_style = table_style if isinstance(table_style, dict) else {}
     return {
         "kind": "table",
         "start": start if isinstance(start, int) else 0,
         "end": end if isinstance(end, int) else 0,
         "rows": rows,
+        "row_meta": row_meta,
+        "cell_meta": cell_meta,
+        "column_properties": table_style.get("tableColumnProperties") if isinstance(table_style.get("tableColumnProperties"), list) else [],
+        "table_style": table_style,
     }
 
 

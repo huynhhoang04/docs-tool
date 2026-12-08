@@ -275,6 +275,21 @@ def get_outline(document_id: str) -> Dict[str, Any]:
     return service.get_outline(document_id)
 
 
+@router.get("/api/docs/{document_id}/view")
+def get_view(
+    document_id: str,
+    target: Optional[str] = None,
+    rows: int = 40,
+) -> Dict[str, Any]:
+    view = service._agent_view(document_id)
+    return {
+        "document_id": view.document_id,
+        "title": view.title,
+        "revision_id": view.revision,
+        "text": service.read_text(document_id, target=target, rows=rows),
+    }
+
+
 @router.get("/api/docs/{document_id}/render")
 def render_document(document_id: str) -> Dict[str, Any]:
     return service.render_html(document_id)

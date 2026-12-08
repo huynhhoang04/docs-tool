@@ -82,7 +82,7 @@ def load_state() -> Dict[str, Any]:
     if isinstance(ui, dict):
         state["ui"]["last_document_id"] = _str(ui.get("last_document_id"))
         view = ui.get("doc_view")
-        state["ui"]["doc_view"] = view if view in ("drive", "rendered") else "rendered"
+        state["ui"]["doc_view"] = view if view in ("drive", "rendered", "source") else "rendered"
         state["ui"]["split_ratio"] = _ratio(ui.get("split_ratio"))
         tab = ui.get("right_tab")
         state["ui"]["right_tab"] = tab if tab in ("agent", "audit") else "agent"

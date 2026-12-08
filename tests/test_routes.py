@@ -44,6 +44,22 @@ def test_docs_list(monkeypatch):
     assert payload["documents"][0]["name"] == "Doc"
 
 
+def test_view_endpoint_returns_agent_text(monkeypatch):
+    class FakeView:
+        document_id = "doc-1"
+        title = "Report"
+        revision = "rev-1"
+
+    client = TestClient(create_app())
+    monkeypatch.setattr(routes.service, "_agent_view", lambda document_id: FakeView())
+    monkeypatch.setattr(routes.service, "read_text", lambda document_id, target=None, rows=40: "«Report» rev rev-1")
+    payload = client.get("/api/docs/doc-1/view").json()
+    assert payload["document_id"] == "doc-1"
+    assert payload["title"] == "Report"
+    assert payload["revision_id"] == "rev-1"
+    assert payload["text"].startswith("«Report»")
+
+
 def test_tool_token_is_enforced(monkeypatch):
     monkeypatch.setenv("KEY_ROUTER_TOOL_TOKEN", "secret")
     client = TestClient(create_app())

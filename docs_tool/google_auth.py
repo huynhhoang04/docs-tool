@@ -274,6 +274,7 @@ def access_token(force_refresh: bool = False) -> str:
         raise AuthError(message)
 
     previous = {
+        "refresh_token": refresh_token,
         "account_email": load_state_email(),
         "connected_at": "",
     }

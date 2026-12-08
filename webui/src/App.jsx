@@ -12,6 +12,7 @@ export default function App() {
   const [doc, setDoc] = useState(null)
   const [revision, setRevision] = useState('')
   const [html, setHtml] = useState('')
+  const [source, setSource] = useState('')
   const [htmlLoading, setHtmlLoading] = useState(false)
   const [view, setView] = useState('rendered')
   const [ratio, setRatio] = useState(0.5)
@@ -38,12 +39,26 @@ export default function App() {
     }
   }, [])
 
+  const loadSource = useCallback(async (id) => {
+    if (!id) return
+    setHtmlLoading(true)
+    try {
+      const read = await api(`/api/docs/${id}/view`)
+      setSource(read.text)
+    } catch (caught) {
+      setError(caught.message)
+    } finally {
+      setHtmlLoading(false)
+    }
+  }, [])
+
   const openDocument = useCallback(
     async (next) => {
       setDoc(next)
       setRevision('')
       revisionRef.current = ''
       setHtml('')
+      setSource('')
       api('/api/settings', { method: 'PUT', body: { ui: { last_document_id: next.id } } })
         .then(setSettings)
         .catch(() => {})
@@ -53,11 +68,12 @@ export default function App() {
         revisionRef.current = current.revision_id
         if (!next.title) setDoc({ id: next.id, title: current.title })
         loadHtml(next.id)
+        loadSource(next.id)
       } catch (caught) {
         setError(caught.message)
       }
     },
-    [loadHtml],
+    [loadHtml, loadSource],
   )
 
   useEffect(() => {
@@ -97,17 +113,19 @@ export default function App() {
           revisionRef.current = current.revision_id
           setDoc((previous) => (previous ? { ...previous, title: current.title || previous.title } : previous))
           loadHtml(doc.id)
+          loadSource(doc.id)
         }
       } catch (caught) {
         /* polling errors are noisy; keep the last good state */
       }
     }, 3000)
     return () => clearInterval(timer)
-  }, [doc, loadHtml])
+  }, [doc, loadHtml, loadSource])
 
   function changeView(next) {
     setView(next)
     if (next === 'rendered' && doc) loadHtml(doc.id)
+    if (next === 'source' && doc) loadSource(doc.id)
     api('/api/settings', { method: 'PUT', body: { ui: { doc_view: next } } })
       .then(setSettings)
       .catch(() => {})
@@ -127,12 +145,16 @@ export default function App() {
   }
 
   const handleDocChanged = useCallback(() => {
-    if (doc?.id) loadHtml(doc.id)
-  }, [doc?.id, loadHtml])
+    if (doc?.id) {
+      loadHtml(doc.id)
+      loadSource(doc.id)
+    }
+  }, [doc?.id, loadHtml, loadSource])
 
   function refreshDocument() {
     if (!doc) return
     loadHtml(doc.id)
+    loadSource(doc.id)
     api(`/api/docs/${doc.id}/revision`)
       .then((current) => {
         setRevision(current.revision_id)
@@ -212,6 +234,7 @@ export default function App() {
             view={view}
             onView={changeView}
             html={html}
+            source={source}
             loading={htmlLoading}
             revision={revision}
             onRefresh={refreshDocument}

@@ -1,6 +1,6 @@
 import { drivePreviewUrl, googleDocUrl } from './api'
 
-export default function DocPane({ doc, view, onView, html, loading, revision, onRefresh, onAudit }) {
+export default function DocPane({ doc, view, onView, html, source, loading, revision, onRefresh, onAudit }) {
   if (!doc) {
     return (
       <section className="doc-pane">
@@ -32,6 +32,9 @@ export default function DocPane({ doc, view, onView, html, loading, revision, on
             <button className={view === 'rendered' ? 'active' : ''} onClick={() => onView('rendered')}>
               Rendered
             </button>
+            <button className={view === 'source' ? 'active' : ''} onClick={() => onView('source')}>
+              Source
+            </button>
           </div>
           <button className="btn ghost small" onClick={onAudit} title="Format audit">
             Audit
@@ -53,6 +56,12 @@ export default function DocPane({ doc, view, onView, html, loading, revision, on
             src={drivePreviewUrl(doc.id)}
             title="Google Docs preview"
           />
+        ) : view === 'source' ? (
+          loading ? (
+            <div className="frame-loading">Reading document…</div>
+          ) : (
+            <pre className="doc-source">{source || 'Nothing read yet.'}</pre>
+          )
         ) : loading ? (
           <div className="frame-loading">Rendering document…</div>
         ) : (

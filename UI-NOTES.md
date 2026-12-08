@@ -28,7 +28,8 @@ Rendered is the default because it is built from the Docs API and shows the API'
 
 * **Rendered** — `/api/docs/{id}/render`, `<iframe sandbox="" srcDoc={html}>`.
 * **Google** — `https://drive.google.com/file/d/<id>/preview`.
-* Revision chip + 3s poll; any change reloads the mirror.
+* **Source** — `/api/docs/{id}/view`, monospace `<pre>` showing exactly the text the agent reads (header, `pNN` gutter, markdown tables).
+* Revision chip + 3s poll; any change reloads the mirror and the source view.
 * **Audit** switches the right panel to the Audit tab.
 * **Open ↗** opens the real Google Doc.
 

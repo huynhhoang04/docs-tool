@@ -1,6 +1,9 @@
 """Minimal Google Docs v1 client over REST."""
 from __future__ import annotations
 
+import os
+import threading
+import time
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -8,6 +11,14 @@ import httpx
 from . import google_auth
 
 API_BASE = "https://docs.googleapis.com/v1"
+
+# Reading the same document repeatedly is the dominant cost of a task: Google
+# returns the whole JSON on every GET. Reads reuse a short-lived copy; writes
+# invalidate it. Writes always fetch fresh so a lost update is impossible.
+CACHE_TTL = float(os.environ.get("DOCS_TOOL_CACHE_TTL", "15"))
+
+_cache: Dict[str, tuple[float, Dict[str, Any]]] = {}
+_cache_guard = threading.Lock()
 
 
 class GoogleAPIError(RuntimeError):
@@ -67,9 +78,34 @@ def request(
     raise GoogleAPIError("Google Docs API request failed", 502)
 
 
-def get_document(document_id: str) -> Dict[str, Any]:
+def get_document(document_id: str, refresh: bool = False) -> Dict[str, Any]:
+    if not refresh and CACHE_TTL > 0:
+        with _cache_guard:
+            entry = _cache.get(document_id)
+        if entry and time.time() - entry[0] <= CACHE_TTL:
+            return entry[1]
     payload = request("GET", f"{API_BASE}/documents/{document_id}")
-    return payload if isinstance(payload, dict) else {}
+    doc = payload if isinstance(payload, dict) else {}
+    if CACHE_TTL > 0 and doc:
+        with _cache_guard:
+            _cache[document_id] = (time.time(), doc)
+    return doc
+
+
+def remember(document_id: str, doc: Dict[str, Any]) -> None:
+    if CACHE_TTL > 0 and doc:
+        with _cache_guard:
+            _cache[document_id] = (time.time(), doc)
+
+
+def forget(document_id: str) -> None:
+    with _cache_guard:
+        _cache.pop(document_id, None)
+
+
+def clear_cache() -> None:
+    with _cache_guard:
+        _cache.clear()
 
 
 def batch_update(
@@ -94,4 +130,14 @@ def batch_update(
                 "Read it again and retry with the new revision."
             ) from exc
         raise
+    forget(document_id)
     return payload if isinstance(payload, dict) else {}
+
+
+def revision_from_response(payload: Dict[str, Any]) -> str:
+    control = payload.get("writeControl") if isinstance(payload, dict) else None
+    if isinstance(control, dict):
+        revision = control.get("requiredRevisionId")
+        if isinstance(revision, str) and revision:
+            return revision
+    return ""

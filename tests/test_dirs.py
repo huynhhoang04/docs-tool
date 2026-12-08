@@ -27,6 +27,10 @@ def test_add_init_and_status(tmp_path):
     assert skill.startswith("---")
     assert "name: google-docs" in skill
     assert "gdocs_audit" in skill
+    assert "gdocs_table_cells" in skill
+    assert "FORBIDDEN" in skill
+    assert "tools/docs-tool" in claude
+    assert "gdocs_table_cells" in claude
 
     mcp = json.loads((target / ".mcp.json").read_text(encoding="utf-8"))
     server = mcp["mcpServers"]["gdocs-bridge"]
@@ -36,6 +40,7 @@ def test_add_init_and_status(tmp_path):
     settings = json.loads((target / dirs.SETTINGS_REL).read_text(encoding="utf-8"))
     assert settings["enableAllProjectMcpServers"] is True
     assert "mcp__gdocs-bridge__*" in settings["permissions"]["allow"]
+    assert any(rule.startswith("Read(//") and "tools/docs-tool" in rule for rule in settings["permissions"]["deny"])
     assert "gdocs-bridge" in settings["enabledMcpjsonServers"]
 
     assert not (target / "docs-rules.json").exists()

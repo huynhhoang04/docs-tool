@@ -73,6 +73,7 @@ def test_access_token_refreshes_when_expired():
     google_auth.TRANSPORT = httpx.MockTransport(handler)
     assert google_auth.access_token() == "fresh"
     assert google_auth.load_token()["access_token"] == "fresh"
+    assert google_auth.load_token()["refresh_token"] == "rt"
 
 
 def test_not_connected_without_token():

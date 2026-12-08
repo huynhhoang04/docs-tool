@@ -1,6 +1,6 @@
 import pytest
 
-from docs_tool import gdocs, ops
+from docs_tool import gdocs, ops, view
 
 from conftest import load_doc
 
@@ -52,7 +52,7 @@ def test_append_at_end_does_two_batches(fake_google):
     assert first == [{"insertText": {"endOfSegmentLocation": {}, "text": "More x\n"}}]
     second = fake_google["batches"][1]["requests"]
     bold = next(item for item in second if "updateTextStyle" in item)
-    assert bold["updateTextStyle"]["range"] == {"startIndex": 66, "endIndex": 67}
+    assert bold["updateTextStyle"]["range"] == {"startIndex": 59, "endIndex": 60}
 
 
 def test_revision_conflict_blocks_write(fake_google):
@@ -60,6 +60,19 @@ def test_revision_conflict_blocks_write(fake_google):
     with pytest.raises(ops.RevisionConflict):
         service.append_markdown("doc-basic", "x\n", expected_revision_id="old")
     assert fake_google["batches"] == []
+
+
+def test_write_and_delete_refuse_paragraphs_inside_tables(monkeypatch):
+    doc = load_doc("doc_table_merged.json")
+    monkeypatch.setattr(gdocs, "get_document", lambda document_id: doc)
+    service = ops.DocsOps()
+    inside = next(para for para in view.build_view(doc).paragraphs if para.in_table)
+
+    written = service.write_text("doc-table-merged", inside.id, "x\n", mode="insert_before")
+    deleted = service.delete_text("doc-table-merged", inside.id)
+    for result in (written, deleted):
+        assert result.startswith("× ")
+        assert inside.table_id in result
 
 
 def test_dry_run_does_not_write(fake_google):

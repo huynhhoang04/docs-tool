@@ -327,16 +327,19 @@ def style_requests(base: int, blocks: List[Dict[str, Any]]) -> Tuple[List[Dict[s
         )
 
         if block["kind"] == "heading":
-            requests.append(
-                {
-                    "updateParagraphStyle": {
-                        "range": {"startIndex": start, "endIndex": end},
-                        "paragraphStyle": {"namedStyleType": block.get("named_style", "HEADING_1")},
-                        "fields": "namedStyleType",
-                    }
+            named_style = block.get("named_style", "HEADING_1")
+        else:
+            named_style = "NORMAL_TEXT"
+        requests.append(
+            {
+                "updateParagraphStyle": {
+                    "range": {"startIndex": start, "endIndex": end},
+                    "paragraphStyle": {"namedStyleType": named_style},
+                    "fields": "namedStyleType",
                 }
-            )
-        elif block["kind"] == "quote":
+            }
+        )
+        if block["kind"] == "quote":
             requests.append(
                 {
                     "updateParagraphStyle": {

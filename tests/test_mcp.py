@@ -85,17 +85,26 @@ def test_stdio_server_lists_the_docs_tools(tmp_path):
     names = {tool["name"] for tool in listing["result"]["tools"]}
     assert {
         "gdocs_list",
-        "gdocs_get",
-        "gdocs_append",
-        "gdocs_insert",
-        "gdocs_batch",
+        "gdocs_outline",
+        "gdocs_read",
+        "gdocs_find",
         "gdocs_audit",
-        "gdocs_apply_style",
-        "gdocs_set_paragraph_style",
-        "gdocs_clear_formatting",
+        "gdocs_write",
+        "gdocs_replace",
+        "gdocs_style",
+        "gdocs_delete",
+        "gdocs_table_cells",
+        "gdocs_table_rows",
+        "gdocs_table_columns",
+        "gdocs_table_style",
+        "gdocs_table_insert",
+        "gdocs_table_duplicate",
+        "gdocs_create",
+        "gdocs_export",
     } <= names
-    assert "gdocs_apply_rules" not in names
-    assert "gdocs_rules_get" not in names
+    assert len(names - {"gdocs_list"}) == 16
+    for removed in ("gdocs_map", "gdocs_paragraph", "gdocs_batch", "gdocs_get", "gdocs_append"):
+        assert removed not in names
 
 
 def test_stdio_call_without_google_returns_actionable_error(tmp_path):
@@ -124,6 +133,6 @@ def test_stdio_call_without_google_returns_actionable_error(tmp_path):
     responses, stderr = run_mcp(messages, env)
     call = next((item for item in responses if item.get("id") == 2), None)
     assert call is not None, stderr
-    body = json.loads(call["result"]["content"][0]["text"])
-    assert body["ok"] is False
-    assert "not connected" in body["error"].lower()
+    body = call["result"]["content"][0]["text"]
+    assert body.startswith("× ")
+    assert "not connected" in body.lower()

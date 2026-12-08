@@ -23,10 +23,12 @@ def isolated_tool(tmp_path, monkeypatch):
     monkeypatch.setenv("KEY_ROUTER_TOOL_DATA", str(tmp_path / "data"))
     for name in ("KEY_ROUTER_URL", "KEY_ROUTER_TOOL_TOKEN", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"):
         monkeypatch.delenv(name, raising=False)
-    from docs_tool import google_auth
+    from docs_tool import gdocs, google_auth
 
     google_auth.TRANSPORT = None
     google_auth._pending.clear()
+    gdocs.clear_cache()
     yield
     google_auth.TRANSPORT = None
     google_auth._pending.clear()
+    gdocs.clear_cache()
